@@ -14,8 +14,14 @@ def root_ir(source: bytes) -> bytes:
            and nested[0].iter.func.attr=="parallel"):
         parallel_depth += 1
         nested=nested[0].body
-    if parallel_depth>1 or any(isinstance(n,ast.Call) and isinstance(n.func,ast.Attribute) and
-           n.func.attr in ("ordered","fold") for n in ast.walk(definition)):
+    if parallel_depth > 1 or any(
+        isinstance(n, ast.If) or
+        isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and (
+            n.func.attr in ("ordered", "fold", "bitcast") or
+            n.func.attr == "gather" and any(kw.arg == "valid" for kw in n.keywords)
+        )
+        for n in ast.walk(definition)
+    ):
         from .ordered import Ordered
         return Ordered(definition).capture()
     if any(isinstance(n,ast.Call) and isinstance(n.func,ast.Attribute) and

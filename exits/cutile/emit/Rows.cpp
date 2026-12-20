@@ -369,16 +369,6 @@ llvm::Error localRowRule(const LocalOpView &v, PrintPoint at, PrintContext &c) {
   } else if (code == "combine") {
     expr = sum ? arg(0) + " + " + arg(1)
                : "ct.maximum(" + arg(0) + ", " + arg(1) + ")";
-  } else if (code == "cast") {
-    auto t = getElementTypeOrSelf(v.resultType(0));
-    if (!t.isF32() && !t.isF16() && !t.isBF16() && !t.isInteger(32))
-      return llvm::createStringError("unsupported cuTile conversion");
-    expr = "ct.astype(" + arg(0) + ", ct." +
-           std::string(t.isInteger(32) ? "int32"
-                       : t.isBF16()    ? "bfloat16"
-                       : t.isF16()     ? "float16"
-                                       : "float32") +
-           ")";
   } else {
     return llvm::createStringError("unexpected local cuTile operation " + code);
   }
@@ -410,6 +400,23 @@ void rowRules(TerminalPrinter &printer) {
                  v.attrOfType<StringAttr>("ordering").getValue().upper() + ")");
         return llvm::Error::success();
       });
+  for (auto [op, method, arity] : {
+           std::tuple{"atomic_exchange_at", "atomic_xchg_offset", 1u},
+           {"atomic_cas_at", "atomic_cas_offset", 2u}}) {
+    ops["ct_src." + std::string(op)] = PrintRule::local(
+        [method, arity](const LocalOpView &v, PrintPoint at, PrintContext &c) {
+          if (at != PrintPoint::Enter)
+            return llvm::Error::success();
+          auto base = v.operand(0).str(), key = v.operand(1).str();
+          auto args = llvm::join(v.operands().slice(2, arity), ",");
+          c.line(v.result(0).str() + " = " + base + ".get_raw_memory()." + method +
+                 "(ct.astype(" + key + ",ct.int64)*" + base + ".strides[0]," +
+                 args + ",mask=" + v.operand(2 + arity).str() + " & (" + key +
+                 ">=0) & (" + key + "<" + base + ".shape[0])," +
+                 "memory_order=ct.MemoryOrder.RELAXED)");
+          return llvm::Error::success();
+        });
+  }
   ops["ct_src.ne"] = PrintRule::format("$r0 = $0!=$1");
   ops["ct_src.member_tile"] = PrintRule::format(
       "$r0 = ct.astype(ct.broadcast_to(ct.expand_dims($0,0),(R,W)),ct.int32)");
@@ -457,7 +464,7 @@ void rowRules(TerminalPrinter &printer) {
                   "bin_index", "zero_bins", "bin_panels", "read_bin_keys",
                   "atomic_bins", "splat", "view_offset", "extract_lane",
                   "axis_reduce", "map", "uniform", "constant", "tile_load",
-                  "tile_store", "reduce", "identity", "combine", "cast"})
+                  "tile_store", "reduce", "identity", "combine"})
     ops["ct_src." + std::string(op)] = PrintRule::local(localRowRule);
 }
 } // namespace CI_UNIT_NAMESPACE

@@ -114,6 +114,10 @@ std::string dtypeBare(Type t) {
     return "uint64";
   if (t.isInteger(32))
     return "int32";
+  if (t.isInteger(16))
+    return "int16";
+  if (t.isF64())
+    return "float64";
   if (t.isSignlessInteger(64) || t.isInteger(64))
     return "int64";
   return t.isBF16() ? "bfloat16" : t.isF16() ? "float16" : "float32";
@@ -128,6 +132,10 @@ std::string scalarMojoSpec(Type t) {
     return "Int64";
   if (t.isInteger(32))
     return "Int32";
+  if (t.isInteger(16))
+    return "Int16";
+  if (t.isF64())
+    return "Float64";
   if (t.isInteger(1))
     return "Bool";
   if (t.isF16())
@@ -199,6 +207,11 @@ StringRef rowMathOperation(StringRef kind) {
       .Case("sin", "math.sin")
       .Case("cos", "math.cos")
       .Case("log2", "math.log2")
+      .Case("exp2", "math.exp2")
+      .Case("tanh", "math.tanh")
+      .Case("pow", "math.powf")
+      .Case("log", "math.log")
+      .Case("fma", "math.fma")
       .Default("");
 }
 
@@ -2622,12 +2635,32 @@ struct RowLowerer {
           continue;
         }
         if (auto mathOp = rowMathOperation(opKind); !mathOp.empty()) {
-          Value inVal = splatIfScalar(map.lookup(op.getOperand(0)), targetTy, w);
+          SmallVector<Value> inputs;
+          for (Value operand : op.getOperands())
+            inputs.push_back(splatIfScalar(map.lookup(operand), targetTy, w));
           OperationState state(loc, mathOp);
-          state.addOperands(inVal);
-          state.addTypes(inVal.getType());
+          state.addOperands(inputs);
+          state.addTypes(inputs.front().getType());
           Value res = b.create(state)->getResult(0);
           map.map(op.getResult(0), res);
+          continue;
+        }
+        if (opKind == "isnan" || opKind == "isfinite") {
+          Value value = map.lookup(op.getOperand(0));
+          Value result;
+          if (opKind == "isnan") {
+            result = b.create<arith::CmpFOp>(loc, arith::CmpFPredicate::UNE,
+                                             value, value);
+          } else {
+            Value inf = b.create<arith::ConstantFloatOp>(
+                loc, llvm::APFloat::getInf(llvm::APFloat::IEEEsingle()),
+                b.getF32Type());
+            Value magnitude = b.create<math::AbsFOp>(loc, value);
+            result = b.create<arith::CmpFOp>(
+                loc, arith::CmpFPredicate::OLT, magnitude,
+                splatIfScalar(inf, value.getType(), w));
+          }
+          map.map(op.getResult(0), result);
           continue;
         }
         if (opKind == "select") {
@@ -3082,11 +3115,13 @@ struct RowLowerer {
                                           b.getStringAttr(dtypeBare(elemResTy)))})
                        ->getResult(0);
           } else if (!mathOp.empty()) {
-            Value inVal =
-                splatIfScalar(hoistedRowMap.lookup(sop.getOperand(0)), targetTy, w);
+            SmallVector<Value> inputs;
+            for (Value operand : sop.getOperands())
+              inputs.push_back(splatIfScalar(hoistedRowMap.lookup(operand),
+                                             targetTy, w));
             OperationState state(loc, mathOp);
-            state.addOperands(inVal);
-            state.addTypes(inVal.getType());
+            state.addOperands(inputs);
+            state.addTypes(inputs.front().getType());
             hRes = b.create(state)->getResult(0);
           } else {
             Value lhs =

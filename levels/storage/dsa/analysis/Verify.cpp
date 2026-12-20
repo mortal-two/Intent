@@ -377,7 +377,9 @@ LogicalResult verifyProgram(ModuleOp m, const compilerinfra::TargetProfile &p,
           return WalkResult::interrupt();
         writes.push_back(item.getResult(0));
       }
-      if(name=="dsa.unique_put" || name=="block.atomic_add_at" || name=="block.index_read_at"){
+      if(name=="dsa.unique_put" || name=="block.atomic_add_at" ||
+         name=="block.atomic_exchange_at" || name=="block.atomic_cas_at" ||
+         name=="block.index_read_at"){
         if(item.getOperands().back()!=body.front().getResult(2))return WalkResult::interrupt();
         auto arg=dyn_cast<BlockArgument>(item.getOperand(0));
         if(!arg || arg.getOwner()!=&fn.front())return WalkResult::interrupt();

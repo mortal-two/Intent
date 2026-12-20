@@ -325,7 +325,8 @@ bool OwnerTiles::canVectorizeIndependentLoop(scf::ForOp loop) {
                .Cases("arith.andi", "arith.ori", "arith.xori", true)
                .Cases("arith.select", "math.exp", "math.exp2", "math.log",
                       "math.absf", true)
-               .Cases("math.sin", "math.cos", "math.log2", true)
+               .Cases("math.sin", "math.cos", "math.log2", "math.tanh",
+                      "math.powf", "math.fma", "math.rsqrt", true)
                .Default(false))
         return false;
     }

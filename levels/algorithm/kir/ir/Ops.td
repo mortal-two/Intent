@@ -83,11 +83,27 @@ def Kir_rsqrt : Inst<"rsqrt"> {
   let arguments = (ins AnyType:$input);
   let results = (outs AnyType:$result);
 }
-foreach mnemonic = ["sin", "cos", "log2"] in {
+foreach mnemonic = ["sin", "cos", "log2", "exp2", "tanh", "log"] in {
   def Kir_#mnemonic : Inst<mnemonic, [Pure, SameOperandsAndResultType]> {
     let arguments = (ins AnyTypeOf<[F32, F32Tensor]>:$input);
     let results = (outs AnyTypeOf<[F32, F32Tensor]>:$result);
   }
+}
+foreach mnemonic = ["isnan", "isfinite"] in {
+  def Kir_#mnemonic : Inst<mnemonic, [Pure, SameOperandsAndResultShape]> {
+    let arguments = (ins AnyTypeOf<[F32, F32Tensor]>:$input);
+    let results = (outs AnyTypeOf<[I1, I1Tensor]>:$result);
+  }
+}
+def Kir_fma : Inst<"fma", [Pure, SameOperandsAndResultType]> {
+  let arguments = (ins AnyTypeOf<[F32, F32Tensor]>:$a,
+                       AnyTypeOf<[F32, F32Tensor]>:$b,
+                       AnyTypeOf<[F32, F32Tensor]>:$c);
+  let results = (outs AnyTypeOf<[F32, F32Tensor]>:$result);
+}
+def Kir_pow : Inst<"pow", [Pure, SameOperandsAndResultType]> {
+  let arguments = (ins AnyTypeOf<[F32, F32Tensor]>:$lhs, AnyTypeOf<[F32, F32Tensor]>:$rhs);
+  let results = (outs AnyTypeOf<[F32, F32Tensor]>:$result);
 }
 def Kir_sum : Inst<"sum"> {
   let arguments = (ins AnyTensor:$input);
@@ -159,6 +175,14 @@ def Kir_Dialect_ColumnsI32 : Op<Kir_Dialect,"member_index"> {let arguments=(ins 
 def Kir_Dialect_PrefixScatter : Op<Kir_Dialect,"prefix_scatter"> {let arguments=(ins AnyMemRef:$output,AnyMemRef:$counts,Index:$owner,I1Tensor:$predicate,I32Tensor:$prefix,I32Tensor:$values,I32Attr:$fill);}
 def Kir_Dialect_Input : Op<Kir_Dialect,"index_read"> {let arguments=(ins AnyMemRef:$base,I32Tensor:$key,UnitAttr:$in_bounds);let results=(outs I32Tensor:$values);}
 def Kir_Dialect_Ticket : Op<Kir_Dialect,"atomic_add"> {let arguments=(ins AnyMemRef:$base,I32Tensor:$key,I32:$delta,StrAttr:$ordering,UnitAttr:$in_bounds);let results=(outs I32Tensor:$values);}
+def Kir_AtomicExchange : Op<Kir_Dialect, "atomic_exchange"> {
+  let arguments = (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,I32Tensor:$key,I32:$desired,StrAttr:$ordering,UnitAttr:$in_bounds);
+  let results = (outs I32Tensor:$previous);
+}
+def Kir_AtomicCas : Op<Kir_Dialect, "atomic_cas"> {
+  let arguments = (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,I32Tensor:$key,I32:$expected,I32:$desired,StrAttr:$ordering,UnitAttr:$in_bounds);
+  let results = (outs I32Tensor:$previous);
+}
 def Kir_Dialect_Put : Op<Kir_Dialect,"unique_put"> {let arguments=(ins AnyMemRef:$base,I32Tensor:$key,I32Tensor:$value,UnitAttr:$in_bounds);}
 def Kir_Dialect_WriteOffsets : Op<Kir_Dialect,"write_offsets"> {let arguments=(ins AnyMemRef:$offsets,AnyMemRef:$total,Index:$owner,I32Tensor:$prefix);}
 def Kir_Dialect_Ranges : Op<Kir_Dialect,"fill_ranges"> {let arguments=(ins AnyMemRef:$out,AnyMemRef:$offsets,Index:$owner,I64Attr:$unit,UnitAttr:$disjoint_in_bounds);}

@@ -129,11 +129,21 @@ def Itsrc_rsqrt : Inst<"rsqrt"> {
   let arguments = (ins AnyType:$input);
   let results = (outs AnyType:$result);
 }
-foreach mnemonic = ["sin", "cos", "log2"] in {
+foreach mnemonic = ["sin", "cos", "log2", "exp2", "tanh", "log"] in {
   def Itsrc_#mnemonic : Inst<mnemonic, [Pure, SameOperandsAndResultType]> {
     let arguments = (ins AnyTypeOf<[F32, F32Tensor]>:$input);
     let results = (outs AnyTypeOf<[F32, F32Tensor]>:$result);
   }
+}
+foreach mnemonic = ["isnan", "isfinite"] in {
+  def Itsrc_#mnemonic : Inst<mnemonic, [Pure, SameOperandsAndResultShape]> {
+    let arguments = (ins AnyTypeOf<[F32, F32Tensor]>:$input);
+    let results = (outs AnyTypeOf<[I1, I1Tensor]>:$result);
+  }
+}
+def Itsrc_pow : Inst<"pow", [Pure, SameOperandsAndResultType]> {
+  let arguments = (ins AnyTypeOf<[F32, F32Tensor]>:$lhs, AnyTypeOf<[F32, F32Tensor]>:$rhs);
+  let results = (outs AnyTypeOf<[F32, F32Tensor]>:$result);
 }
 
 def Itsrc_constant : Inst<"constant"> {let arguments=(ins AnyAttr:$value);let results=(outs AnyType:$result);}
@@ -205,6 +215,14 @@ def Itsrc_Dialect_ColumnsTile : Op<Itsrc_Dialect,"member_tile"> {let arguments=(
 def Itsrc_Dialect_ScatterFragment : Op<Itsrc_Dialect,"scatter_fragment"> {let arguments=(ins AnyMemRef:$output,AnyMemRef:$counts,AnyTensor:$rows,AnyTensor:$columns,I1Tensor:$active,I1Tensor:$predicate,I32Tensor:$prefix,I32Tensor:$values,I32Attr:$fill);}
 def Itsrc_Dialect_InputTile : Op<Itsrc_Dialect,"index_read_at"> {let arguments=(ins AnyMemRef:$base,I32Tensor:$key,I1Tensor:$valid,UnitAttr:$in_bounds);let results=(outs I32Tensor:$values);}
 def Itsrc_Dialect_TicketTile : Op<Itsrc_Dialect,"atomic_add_at"> {let arguments=(ins AnyMemRef:$base,I32Tensor:$key,I32:$delta,I1Tensor:$valid,StrAttr:$ordering,UnitAttr:$in_bounds);let results=(outs I32Tensor:$values);}
+def Itsrc_AtomicExchangeAt : Op<Itsrc_Dialect, "atomic_exchange_at"> {
+  let arguments = (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,I32Tensor:$key,I32:$desired,I1Tensor:$valid,StrAttr:$ordering,UnitAttr:$in_bounds);
+  let results = (outs I32Tensor:$previous);
+}
+def Itsrc_AtomicCasAt : Op<Itsrc_Dialect, "atomic_cas_at"> {
+  let arguments = (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,I32Tensor:$key,I32:$expected,I32:$desired,I1Tensor:$valid,StrAttr:$ordering,UnitAttr:$in_bounds);
+  let results = (outs I32Tensor:$previous);
+}
 def Itsrc_Dialect_PutTile : Op<Itsrc_Dialect,"unique_put_at"> {let arguments=(ins AnyMemRef:$base,I32Tensor:$key,I32Tensor:$value,I1Tensor:$valid,UnitAttr:$in_bounds);}
 def Itsrc_Dialect_PublishOffsets : Op<Itsrc_Dialect,"publish_offsets"> {let arguments=(ins AnyMemRef:$offsets,AnyMemRef:$total,AnyTensor:$columns,I1Tensor:$active,I32Tensor:$prefix);}
 def Itsrc_Dialect_RangesAt : Op<Itsrc_Dialect,"fill_ranges_at"> {let arguments=(ins AnyMemRef:$out,AnyMemRef:$offsets,AnyTensor:$columns,I1Tensor:$active,I64Attr:$unit,UnitAttr:$disjoint_in_bounds);}

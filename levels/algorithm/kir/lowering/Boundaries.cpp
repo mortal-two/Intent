@@ -50,12 +50,17 @@ LogicalResult verifyRowComputation(func::FuncOp fn, Block &row, ValueRange captu
       return fn.emitError("direction disagrees with the scalar or view type");
     if (rank != desc->getArray("dims")->size() ||
         (!elt.isF16() && !elt.isF32() && !elt.isBF16() && !elt.isInteger(32) &&
-         !(rank == 0 && elt.isUnsignedInteger(64)) && !(rank && elt.isSignlessInteger(64))) ||
+         !(rank == 0 && elt.isUnsignedInteger(64)) &&
+         !(rank && (elt.isF64() || elt.isInteger(1) || elt.isInteger(16) ||
+                    elt.isSignlessInteger(64)))) ||
         desc->getString("dtype") != (elt.isF16()                 ? "f16"
                                      : elt.isBF16()              ? "bf16"
                                      : elt.isUnsignedInteger(64) ? "u64"
                                      : elt.isSignlessInteger(64) ? "i64"
                                      : elt.isInteger(32)         ? "i32"
+                                     : elt.isInteger(16)         ? "i16"
+                                     : elt.isInteger(1)          ? "bool"
+                                     : elt.isF64()               ? "f64"
                                                                  : "f32"))
       return fn.emitError("parameter descriptor does not match its IR type");
   }
@@ -193,14 +198,24 @@ LogicalResult verifyRowComputation(func::FuncOp fn, Block &row, ValueRange captu
         return op.emitError("sparse interval updates require initialized storage");
       continue;
     }
-    if(name=="atomic_add" || name=="index_read" || name=="unique_put"){
+    bool atomic = name == "atomic_add" || name == "atomic_exchange" || name == "atomic_cas";
+    if(atomic || name=="index_read" || name=="unique_put"){
       auto slot=llvm::find(captures,op.getOperand(0));
       if(slot==captures.end())return op.emitError("missing indexed vector");
       auto *record=(*args)[slot-captures.begin()].getAsObject();
       if(axes.size()!=2 || record->getString("dtype")!="i32" || record->getArray("dims")->size()!=1 ||
          record->getString("direction")!=(name=="index_read"?"In":"InOut") || !op.hasAttr("in_bounds"))
         return op.emitError("invalid indexed i32 access contract");
-      if(name=="atomic_add" && op.getAttrOfType<StringAttr>("ordering")!="relaxed")return op.emitError("unsupported integer atomic ordering");
+      if(atomic && op.getAttrOfType<StringAttr>("ordering")!="relaxed")return op.emitError("unsupported integer atomic ordering");
+      if ((name == "atomic_exchange" || name == "atomic_cas") &&
+          llvm::any_of(row, [&](Operation &other) {
+            auto access = other.getName().stripDialect();
+            return (access == "read" || access == "write" ||
+                    access == "read_owner" || access == "write_owner" ||
+                    access == "unique_put") &&
+                   other.getOperand(0) == op.getOperand(0);
+          }))
+        return op.emitError("non-atomic access may overlap the indexed atomic target");
       if(name=="unique_put"){
         // Disjoint expert intervals and in-bounds keys are author preconditions.
         // The fetch-add supplies a fresh ticket in the keyed interval.
@@ -234,7 +249,9 @@ LogicalResult verifyRowComputation(func::FuncOp fn, Block &row, ValueRange captu
         name != "end" && name != "sum" && name != "max_num" && name != "add" &&
         name != "sub" && name != "mul" && name != "div" && name != "cast" &&
         name != "exp" && name != "rsqrt" && name != "sin" && name != "cos" &&
-        name != "log2")
+        name != "log2" && name != "exp2" && name != "tanh" &&
+        name != "pow" && name != "log" && name != "fma" &&
+        name != "isnan" && name != "isfinite")
       return op.emitError("operation outside logical row representation");
     if (name == "read" || name == "write" || name=="read_owner" || name=="write_owner") {
       auto view = cast<MemRefType>(op.getOperand(0).getType());
@@ -310,15 +327,19 @@ LogicalResult verifyRowComputation(func::FuncOp fn, Block &row, ValueRange captu
       auto valueType = element(name == "select" ? op.getOperand(1).getType()
                                                 : op.getOperand(0).getType());
       auto allowed = [](Type t) {
-        return t.isF32() || t.isF16() || t.isBF16() || t.isInteger(32);
+        return t.isF32() || t.isF64() || t.isF16() || t.isBF16() ||
+               t.isInteger(1) || t.isInteger(16) || t.isInteger(32) ||
+               t.isSignlessInteger(64);
       };
+      bool predicate = name == "gt" || name == "ne" ||
+                       name == "isnan" || name == "isfinite";
       if ((!allowed(valueType) &&
            !(name == "cast" && valueType.isInteger(1))) ||
-          (name == "gt" || name=="ne" ? !element(result).isInteger(1)
+          (predicate ? !element(result).isInteger(1)
                         : !allowed(element(result))) ||
           ((name == "xor" || name == "and" || name == "shr" || name == "shl") &&
            !valueType.isInteger(32)) ||
-          (name != "gt" && name!="ne" && name != "cast" && element(result) != valueType) ||
+          (!predicate && name != "cast" && element(result) != valueType) ||
           ((name == "sqrt" || name == "rsqrt" || name == "exp" ||
             name == "div") &&
            !isa<FloatType>(valueType)))
@@ -557,8 +578,19 @@ void bind(Unit &unit) {
             }
             return llvm::Error::success();
           },
-          [canonical](ModuleOp m, const TargetProfile &) {
-            return intentdsl::verifyLogicalRows(m,"kir",canonical);
+          [canonical](ModuleOp m, const TargetProfile &profile) {
+            if (failed(intentdsl::verifyLogicalRows(m, "kir", canonical)))
+              return failure();
+            if (!canonical || profile.features.count("indexed-atomic-exchange-cas"))
+              return success();
+            auto walk = m.walk([](Operation *op) {
+              auto name = op->getName().getStringRef();
+              if (name != "kir.atomic_exchange" && name != "kir.atomic_cas")
+                return WalkResult::advance();
+              op->emitError("target does not support indexed i32 exchange and compare-and-swap");
+              return WalkResult::interrupt();
+            });
+            return success(!walk.wasInterrupted());
           }},
          COMPILERINFRA_SOURCE});
 }

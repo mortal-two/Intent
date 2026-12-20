@@ -25,7 +25,8 @@ IntentDSL 只解析 Python AST 生成类型化 `kir` IR，不把内核体当作 
 
 - **方向与标量/视图注解**：`I.In[dtype, shape]`、`I.Out[dtype, shape]`、`I.InOut[dtype, shape]`；支持符号维度（如 `("M", "N")`）与标量参数（`I.f32`、`I.i32`、`I.u64`）。
 - **结构化域与集合原语**：`I.parallel(...)` 声明并行实例域；`I.domain(0, extent)` 声明归约/流式成员轴；`I.static_range(K)` 声明编译期展开条带；内置 `I.reduce`、`I.sum`、`I.welford`、`I.cumsum`、`I.reduce_by_key`、`I.ordered_sum` 及矩阵/递推原语。
-- `I.sin(x)`、`I.cos(x)` 接受弧度，`I.log2(x)` 计算以 2 为底的对数。三者逐元素作用于 FP32 标量或整行切片，保持输入的形状和类型，可在 Triton、cuTile 与 Mojo 出口使用。FP16 和 BF16 输入可先通过 `I.cast(x, I.f32)` 转换。
+- `I.sin(x)`、`I.cos(x)` 接受弧度。`I.log2(x)` 取以 2 为底的对数，`I.exp2(x)` 计算 `2` 的 `x` 次幂，`I.tanh(x)` 计算双曲正切。`I.pow(x, y)` 计算 `x` 的 `y` 次幂，两个操作数须同为 FP32 标量，或同为长度相同的 FP32 行切片。这些操作逐元素计算，保持形状和类型，可在 Triton、cuTile 与 Mojo 出口使用。FP16 和 BF16 输入可先通过 `I.cast(x, I.f32)` 转换。
+- 普通 FP32 `I.log(x)` 和 `I.rsqrt(x)` 支持行切片与有序标量。`I.isnan(x)` 判定 NaN，`I.isfinite(x)` 判定有限值，两者以相同形状返回 `I.bool_`。`I.fma(a, b, c)` 计算单次舍入的 FP32 乘加，三个操作数须为标量或形状一致的行切片。Triton 与 Mojo 提供显式融合乘加。cuTile 1.6 的公开 API 缺少对应操作，会报告目标能力缺失。
 - **数值合同**：每个归约声明其组合操作与累加类型。`I.max_num` 与 `I.maximum` 的 NaN 行为不同。可用 `denormal_fp_math="preserve-sign"` 显式授权相应次正规数冲零，出口还需检查类型与目标能力。
 
 在 CPU 与 MLU370 BANG C 上，普通 FP32 `I.exp(x)` 分别对齐 Inductor 的 `CppVecOverrides.exp` 与 `torch.softmax`（`cnnlSoftmaxForward_v2`），向量实现均使用 SLEEF u10 精度。`I.exp(x, approximate=True)` 对该调用授予 `afn`，允许在 CPU 上为收窄的点积权重选择 ATen SDPA 的近似指数，或在 BANG C 上选择 SFU `__bang_active_exphp`。`kir@canonical` 中的 `kir.exp_accuracy` 给出普通指数合同。[源码及实测](design/cpu-attention.md)
@@ -33,6 +34,12 @@ IntentDSL 只解析 Python AST 生成类型化 `kir` IR，不把内核体当作 
 作者留白时，对齐同层 PyTorch 或 Inductor 操作的默认行为。普通 FP32 运算默认保留次正规数。窄精度矩阵点积另行登记输入类型、累加类型和目标原生行为。x86 的 AMX/VDPBF16PS 可将 BF16 次正规输入视零，次正规结果冲零。MLU370 以 `torch.bmm` 调用 CNNL 为参照：BF16 的次正规输入和正规输入乘出次正规结果两组实测均为零，FP16 的对应探针均保留 IEEE 次正规输入与 FP32 乘积累加。CUDA 按具体 MMA 指令登记。SG2044 的 BF16 路径提升到 FP32。
 
 要求保留次正规数时可写 `I.jit(kernel, backend="weft", denormal_fp_math="ieee")`。要求 FP32 乘积可传 `float32_matmul_precision="highest"`。要求普通乘加分别舍入、归一化按源码执行可传 `fpmath_mode="strict"`。显式 `I.ordered` 保留作者的迭代顺序。在 `kir@canonical` 查看 `ci.semantics` 可追踪每项选择及出处。[各出口合同及反例](design/kir.md)
+
+### 视图读取与更新
+
+- 有序访问支持 `I.bool_`、`I.i16`、`I.i64` 和 `I.f64` 视图。`I.cast` 可在 FP32 与 FP64 间进行数值转换，`I.bitcast` 可在等宽的 `f32/i32` 或 `f64/i64` 间重解释位表示。
+- `I.gather(view, index, valid=predicate, fill=value)` 按标量谓词读取一维视图。调用方保证启用的索引在界内。谓词为假时返回同元素类型的 `fill`，并跳过该读取。用 `if predicate:` 包裹一条 `InOut` 元素赋值，可在谓词为假时保留该位置的原值。
+- `I.atomic_exchange(view, keys, desired, order="relaxed", in_bounds=True)` 总是交换值。`I.atomic_cas(view, keys, expected, desired, order="relaxed", in_bounds=True)` 在原值等于 `expected` 时写入 `desired`。每个参与成员返回它观察到的原值。两者接受一个一维 `I.InOut[I.i32, ...]` 目标、一个 i32 行索引和 i32 标量操作数，当前由 Triton 和 cuTile 执行。调用方保证索引有效，并保证同一存储在并发访问期间只通过原子操作更新或读取。多个成员更新同一地址时，其先后顺序由运行时决定。
 
 ### 结果和参照不同时怎么判断
 

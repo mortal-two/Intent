@@ -147,14 +147,18 @@ def signature(fn):
         else:
             dtype, dims, direction = ann, [], "Scalar"
         dtype = spelling(dtype, owner)
-        if dtype not in ("f16", "bf16", "f32", "i32", "u64") and not (dtype in ("i64","i8","u8","f8e4m3fn") and dims):
+        if dtype == "bool_":
+            dtype = "bool"
+        scalars = ("f16", "bf16", "f32", "i32", "u64")
+        view_types = ("bool", "f64", "i8", "u8", "i16", "i64", "f8e4m3fn")
+        if dtype not in scalars and not (dims and dtype in view_types):
             raise ValueError(f"unsupported element type: {dtype}")
         args.append(dict(name=param.arg, dtype=dtype, dims=dims, direction=direction))
     return args
 
 
 def element_type(dtype):
-    return {"u64":"ui64","u8":"i8","f8e4m3fn":"f8E4M3FN"}.get(dtype,dtype)
+    return {"bool":"i1","bool_":"i1","u64":"ui64","u8":"i8","f8e4m3fn":"f8E4M3FN"}.get(dtype,dtype)
 
 def argument_type(arg):
     rank = len(arg["dims"])

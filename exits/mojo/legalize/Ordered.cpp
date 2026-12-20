@@ -74,6 +74,10 @@ std::string scalarTypeStr(Type t) {
     return "BFloat16";
   if (t.isF32())
     return "Float32";
+  if (t.isF64())
+    return "Float64";
+  if (t.isInteger(16))
+    return "Int16";
   if (t.isInteger(1))
     return "Bool";
   if (t.isUnsignedInteger(64))
@@ -90,6 +94,10 @@ std::string dtypeBare(Type t) {
     return "bfloat16";
   if (t.isF16())
     return "float16";
+  if (t.isF64())
+    return "float64";
+  if (t.isInteger(16))
+    return "int16";
   if (t.isInteger(1))
     return "bool";
   if (t.isUnsignedInteger(64))
@@ -670,7 +678,7 @@ struct OrderedLowerer {
       return true;
     }
     if (isa<math::SinOp, math::CosOp, math::Log2Op, math::ExpOp, math::Exp2Op,
-            math::LogOp, math::SqrtOp,
+            math::TanhOp, math::LogOp, math::SqrtOp,
             math::RsqrtOp, arith::ExtFOp, arith::TruncFOp>(op)) {
       if (!canBatchVecType(op.getOperand(0).getType()))
         return false;
@@ -678,6 +686,14 @@ struct OrderedLowerer {
       st.addOperands({getBatchVec(op.getOperand(0), lanes)});
       st.addTypes({batchVecType(resTy)});
       batchVecs[op.getResult(0)] = b.create(st)->getResult(0);
+      return true;
+    }
+    if (auto pow = dyn_cast<math::PowFOp>(op)) {
+      if (!canBatchVecType(pow.getType()))
+        return false;
+      batchVecs[pow.getResult()] = b.create<math::PowFOp>(
+          loc, getBatchVec(pow.getLhs(), lanes), getBatchVec(pow.getRhs(), lanes),
+          pow.getFastmath());
       return true;
     }
     if (isa<arith::IndexCastOp, arith::SIToFPOp, arith::FPToSIOp>(op)) {
@@ -1239,11 +1255,11 @@ struct OrderedLowerer {
       bool opOk = false;
       if (isa<arith::AddFOp, arith::SubFOp, arith::MulFOp, arith::DivFOp,
               arith::MaxNumFOp, arith::AddIOp, arith::SubIOp, arith::MulIOp,
-              arith::AndIOp, arith::OrIOp, arith::XOrIOp>(bop)) {
+              arith::AndIOp, arith::OrIOp, arith::XOrIOp, math::PowFOp>(bop)) {
         opOk = vecElemOk(bop.getOperand(0).getType()) &&
                vecElemOk(bop.getOperand(1).getType());
       } else if (isa<math::SinOp, math::CosOp, math::Log2Op, math::ExpOp,
-                     math::Exp2Op, math::LogOp, math::SqrtOp,
+                     math::Exp2Op, math::TanhOp, math::LogOp, math::SqrtOp,
                      math::RsqrtOp, arith::ExtFOp, arith::TruncFOp,
                      arith::IndexCastOp, arith::SIToFPOp,
                      arith::FPToSIOp>(bop)) {

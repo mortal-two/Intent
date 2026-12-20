@@ -27,6 +27,8 @@ std::string dtype(Type t) {
     return "tl.float8e4nv";
   if (t.isF32())
     return "tl.float32";
+  if (t.isF64())
+    return "tl.float64";
   if (t.isInteger(16))
     return "tl.int16";
   if (t.isInteger(32))
@@ -81,12 +83,25 @@ TerminalPrinter tilePrinter() {
   p.operations["arith.ori"] = PrintRule::format("$r0 = $0|$1");
   p.operations["arith.xori"] = PrintRule::format("$r0 = $0^$1");
   p.operations["math.log"] = PrintRule::format("$r0 = tl.log($0)");
-  p.operations["math.exp2"] = PrintRule::format("$r0 = tl.exp2($0)");
-  for (std::string name : {"sin", "cos", "log2"}) {
+  leaf("math.exp2", [](const LocalOpView &v) {
+    auto name = viewHasFastMath(v, arith::FastMathFlags::afn) ? "tl.exp2" : "libdevice.exp2";
+    return (name + ("(" + v.operand(0) + ")")).str();
+  });
+  for (std::string name : {"sin", "cos", "log2", "tanh"}) {
     auto rule = PrintRule::format("$r0 = libdevice." + name + "($0)");
     p.operations["math." + name] = rule;
     p.operations["triton_src." + name] = rule;
   }
+  p.operations["triton_src.exp2"] =
+      PrintRule::format("$r0 = libdevice.exp2($0)");
+  p.operations["math.powf"] = p.operations["triton_src.pow"] =
+      PrintRule::format("$r0 = libdevice.pow($0,$1)");
+  p.operations["triton_src.log"] = PrintRule::format("$r0 = libdevice.log($0)");
+  p.operations["math.rsqrt"] = PrintRule::format("$r0 = tl.rsqrt($0)");
+  p.operations["math.fma"] = PrintRule::format("$r0 = tl.fma($0,$1,$2)");
+  p.operations["triton_src.isnan"] = PrintRule::format("$r0 = $0!=$0");
+  p.operations["triton_src.isfinite"] =
+      PrintRule::format("$r0 = tl.abs($0)<float('inf')");
   p.operations["arith.select"] = PrintRule::format("$r0 = tl.where($operands)");
   p.operations["triton_src.transpose"] = PrintRule::format("$r0 = tl.trans($0)");
   p.operations["triton_src.scan_sum"] =
@@ -369,7 +384,7 @@ TerminalPrinter tilePrinter() {
       });
   for (auto name :
        {"arith.truncf", "arith.extf", "arith.extsi", "arith.sitofp",
-        "arith.fptosi", "arith.index_cast", "arith.trunci"})
+        "arith.fptosi", "arith.index_cast", "arith.trunci", "triton_src.cast"})
     leaf(name, [](const LocalOpView &v) {
       return ("tl.cast(" + v.operand(0) + "," + dtype(v.resultType(0)) + ")")
           .str();

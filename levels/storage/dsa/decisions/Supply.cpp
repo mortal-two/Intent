@@ -41,7 +41,8 @@ struct Footprint {
         f.collectiveBytes = std::max<int64_t>(f.collectiveBytes, elemBytes);
       } else if (op.getNumResults() == 1) {
         if(code=="exp" || code=="scan_sum")f.collectiveBytes=std::max<int64_t>(f.collectiveBytes,reductionScratch);
-        if(code=="atomic_add_at")f.collectiveBytes=std::max<int64_t>(f.collectiveBytes,8);
+        if (code == "atomic_add_at" || code == "atomic_exchange_at" || code == "atomic_cas_at")
+          f.collectiveBytes = std::max<int64_t>(f.collectiveBytes, 8);
         if(code=="key_counts" || code=="sum_columns")
           f.collectiveBytes=std::max<int64_t>(f.collectiveBytes,cast<MemRefType>(op.getOperand(0).getType()).getElementTypeBitWidth()/8);
         if(code=="segment_fold" && kir::contiguousFeatureRead(&op))
@@ -165,7 +166,8 @@ bool canAsyncWriteBack(func::FuncOp fn, int64_t depth) {
     else if (code == "scatter_fragment" || code == "publish_offsets" ||
              code == "unique_put" || code == "unique_put_at" ||
              code == "fill_ranges_at" || code == "owner_store" ||
-             code == "owner_write" || code == "atomic_add_at")
+             code == "owner_write" || code == "atomic_add_at" ||
+             code == "atomic_exchange_at" || code == "atomic_cas_at")
       otherEffects = true;
   });
   return stores > 0 && !otherEffects;
@@ -299,6 +301,7 @@ planStorage(func::FuncOp fn, const LocalSupply &c, int64_t depth,
                    n == "publish_offsets" || n == "fill_ranges_at" ||
                    n == "scatter_fragment" || n == "unique_put" ||
                    n == "unique_put_at" || n == "atomic_add_at" ||
+                   n == "atomic_exchange_at" || n == "atomic_cas_at" ||
                    n == "key_counts")
                       ? WalkResult::interrupt()
                       : WalkResult::advance();

@@ -42,10 +42,20 @@ def StripeTileStore : Inst<"stripe_tile_store",(ins AnyMemRef:$array,Index:$roun
 def StripeOwnerLoad : Inst<"stripe_owner_load",(ins AnyMemRef:$array,Index:$round,AnyTensor:$rows,I64Attr:$stride),(outs AnyTensor:$values)>;
 def Yield : Inst<"yield",(ins Variadic<AnyType>:$carry),(outs),[Terminator]>;
 foreach i=["broadcast_rows","exp","rsqrt","sqrt","cast"] in {def Tile_#i : Inst<i,(ins AnyType:$x),(outs AnyType:$result)>;}
-foreach mnemonic = ["sin", "cos", "log2"] in {
+foreach mnemonic = ["sin", "cos", "log2", "exp2", "tanh", "log"] in {
   def Tile_#mnemonic : Inst<mnemonic, (ins AnyTypeOf<[F32, F32Tensor]>:$input),
       (outs AnyTypeOf<[F32, F32Tensor]>:$result), [Pure, SameOperandsAndResultType]>;
 }
+foreach mnemonic = ["isnan", "isfinite"] in {
+  def Tile_#mnemonic : Inst<mnemonic, (ins AnyTypeOf<[F32, F32Tensor]>:$input),
+      (outs AnyTypeOf<[I1, I1Tensor]>:$result), [Pure, SameOperandsAndResultShape]>;
+}
+def Tile_fma : Inst<"fma", (ins AnyTypeOf<[F32, F32Tensor]>:$a,
+    AnyTypeOf<[F32, F32Tensor]>:$b, AnyTypeOf<[F32, F32Tensor]>:$c),
+    (outs AnyTypeOf<[F32, F32Tensor]>:$result), [Pure, SameOperandsAndResultType]>;
+def Tile_pow : Inst<"pow", (ins AnyTypeOf<[F32, F32Tensor]>:$lhs,
+    AnyTypeOf<[F32, F32Tensor]>:$rhs),
+    (outs AnyTypeOf<[F32, F32Tensor]>:$result), [Pure, SameOperandsAndResultType]>;
 foreach i=["add","sub","mul","div"] in {def Tile_#i : Inst<i,(ins AnyType:$x,AnyType:$y),(outs AnyType:$result)>;}
 
 def Constant : Inst<"constant",(ins AnyAttr:$value),(outs AnyType:$result)>;
@@ -114,6 +124,14 @@ def TileSource_ColumnsTile : Op<TileSource,"member_tile"> {let arguments=(ins An
 def TileSource_ScatterFragment : Op<TileSource,"scatter_fragment"> {let arguments=(ins AnyMemRef:$output,AnyMemRef:$counts,AnyTensor:$rows,AnyTensor:$columns,I1Tensor:$active,I1Tensor:$predicate,I32Tensor:$prefix,I32Tensor:$values,I32Attr:$fill);}
 def TileSource_InputTile : Op<TileSource,"index_read_at"> {let arguments=(ins AnyMemRef:$base,I32Tensor:$key,I1Tensor:$valid,UnitAttr:$in_bounds);let results=(outs I32Tensor:$values);}
 def TileSource_TicketTile : Op<TileSource,"atomic_add_at"> {let arguments=(ins AnyMemRef:$base,I32Tensor:$key,I32:$delta,I1Tensor:$valid,StrAttr:$ordering,UnitAttr:$in_bounds);let results=(outs I32Tensor:$values);}
+def TileSource_AtomicExchangeAt : Op<TileSource, "atomic_exchange_at"> {
+  let arguments = (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,I32Tensor:$key,I32:$desired,I1Tensor:$valid,StrAttr:$ordering,UnitAttr:$in_bounds);
+  let results = (outs I32Tensor:$previous);
+}
+def TileSource_AtomicCasAt : Op<TileSource, "atomic_cas_at"> {
+  let arguments = (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,I32Tensor:$key,I32:$expected,I32:$desired,I1Tensor:$valid,StrAttr:$ordering,UnitAttr:$in_bounds);
+  let results = (outs I32Tensor:$previous);
+}
 def TileSource_PutTile : Op<TileSource,"unique_put_at"> {let arguments=(ins AnyMemRef:$base,I32Tensor:$key,I32Tensor:$value,I1Tensor:$valid,UnitAttr:$in_bounds);}
 def TileSource_PublishOffsets : Op<TileSource,"publish_offsets"> {let arguments=(ins AnyMemRef:$offsets,AnyMemRef:$total,AnyTensor:$columns,I1Tensor:$active,I32Tensor:$prefix);}
 def TileSource_RangesAt : Op<TileSource,"fill_ranges_at"> {let arguments=(ins AnyMemRef:$out,AnyMemRef:$offsets,AnyTensor:$columns,I1Tensor:$active,I64Attr:$unit,UnitAttr:$disjoint_in_bounds);}

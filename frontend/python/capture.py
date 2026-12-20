@@ -3,6 +3,7 @@ import json
 
 from .intentdsl.signature import (
     argument_type,
+    element_type,
     format_fastmath_attr,
     kernel_math_policy,
     kernel_numeric_attributes,
@@ -58,7 +59,7 @@ class Capture:
                 raise ValueError("access must project the owning axis or its complete member domain")
             if view["direction"] not in (("Out","InOut") if store else ("In","InOut")):
                 raise ValueError("access violates view direction")
-            element=view["dtype"]
+            element=element_type(view["dtype"])
             return [self.values[view["name"]],("%row","index")], element if scalar else f"tensor<?x{element}>"
         if len(self.axes) == 1:
             if (
@@ -73,7 +74,7 @@ class Capture:
             return [
                 self.values[view["name"]],
                 ("%row", "index"),
-            ], f'tensor<?x{view["dtype"]}>'
+            ], f'tensor<?x{element_type(view["dtype"])}>'
         if (
             len(indices) != len(view["dims"])
             or len(indices) not in (1, 2)
@@ -91,7 +92,7 @@ class Capture:
         args = [self.values[view["name"]]]
         if len(indices) == 2:
             args.append(("%row", "index"))
-        return args, f'tensor<?x{view["dtype"]}>'
+        return args, f'tensor<?x{element_type(view["dtype"])}>'
 
     def expr(self, n):
         if isinstance(n, ast.Name):
@@ -141,7 +142,7 @@ class Capture:
             return self.emit(op, args, ty, attrs)
         if isinstance(n, ast.Call):
             fn = spelling(n.func, self.namespace)
-            if fn in ("atomic_add", "gather"):
+            if fn in ("atomic_add", "atomic_exchange", "atomic_cas", "gather"):
                 from .effects import indexed_expression
                 return indexed_expression(self,n,fn)
             if fn=="column_index" and [ast.unparse(a) for a in n.args]==[self.owner,self.row]:
@@ -237,7 +238,15 @@ class Capture:
                 ty = next((t for _, t in args if t.startswith("tensor")), args[0][1])
                 extra = ("afn", "arcp") if approx else ()
                 return self.emit("div", args, ty, self.fm_attr(extra, flush=ftz if "flush_to_zero" in kw else None))
-            count = 2 if fn == "cast" else 1
+            if fn == "fma":
+                if len(n.args) != 3 or n.keywords:
+                    raise ValueError("fma requires three positional operands")
+                values = [self.expr(arg) for arg in n.args]
+                ty = values[0][1]
+                if ty not in ("f32", "tensor<?xf32>") or any(t != ty for _, t in values):
+                    raise ValueError("fma requires matching f32 scalar or row operands")
+                return self.emit("fma", values, ty)
+            count = 2 if fn in ("cast", "pow") else 1
             if len(n.args) != count or (fn not in ("sum", "reduce", "exp", "sqrt") and n.keywords):
                 raise ValueError(f"unsupported arguments for {fn}")
             v = self.expr(n.args[0])
@@ -266,16 +275,26 @@ class Capture:
                     self.fm_attr(("reassoc",)),
                 )
             if fn == "cast":
-                dst = spelling(n.args[1], self.namespace)
+                dst = element_type(spelling(n.args[1], self.namespace))
                 return self.emit(
                     "cast",
                     [v],
                     f"tensor<?x{dst}>" if v[1].startswith("tensor") else dst,
                 )
-            if fn in ("sin", "cos", "log2"):
+            if fn in ("sin", "cos", "log2", "exp2", "tanh", "log"):
                 if v[1] not in ("f32", "tensor<?xf32>"):
                     raise ValueError(f"{fn} requires f32 scalar or row operands")
                 return self.emit(fn, [v], v[1], self.fm_attr())
+            if fn in ("isnan", "isfinite"):
+                if v[1] not in ("f32", "tensor<?xf32>"):
+                    raise ValueError(f"{fn} requires f32 scalar or row operands")
+                ty = "tensor<?xi1>" if v[1].startswith("tensor") else "i1"
+                return self.emit(fn, [v], ty)
+            if fn == "pow":
+                exponent = self.expr(n.args[1])
+                if v[1] != exponent[1] or v[1] not in ("f32", "tensor<?xf32>"):
+                    raise ValueError("pow requires matching f32 scalar or row operands")
+                return self.emit("pow", [v, exponent], v[1], self.fm_attr())
             if fn in ("exp", "rsqrt", "sqrt"):
                 kw = {k.arg: k.value for k in n.keywords}
                 if len(kw) != len(n.keywords) or kw.keys() - {"approximate", "flush_to_zero"}:
@@ -354,7 +373,7 @@ class Capture:
                     ):
                         raise ValueError("transposed store must cover the output axes")
                     args = [self.values[target.value.id], ("%row", "index")]
-                    ty = f'tensor<?x{view["dtype"]}>'
+                    ty = f'tensor<?x{element_type(view["dtype"])}>'
                 else:
                     args, ty = self.access(target, True)
                 if len(args) != 2 or ty != v[1]:

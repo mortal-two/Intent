@@ -138,7 +138,10 @@ LogicalResult verifyOwnerBody(func::FuncOp fn, Operation &op,
     if ((rank ? dir != "In" && dir != "Out" && dir != "InOut"
               : dir != "Scalar") ||
         !((t.isF16() && d == "f16") || (t.isF32() && d == "f32") ||
-          (t.isBF16() && d == "bf16") || (t.isInteger(32) && d == "i32")))
+          (t.isBF16() && d == "bf16") || (t.isInteger(32) && d == "i32") ||
+          (rank && ((t.isF64() && d == "f64") || (t.isInteger(1) && d == "bool") ||
+                    (t.isInteger(16) && d == "i16") ||
+                    (t.isSignlessInteger(64) && d == "i64")))))
       return fn.emitError("unsupported ordered argument type or direction");
   }
   auto entry = [&](BlockArgument a) {

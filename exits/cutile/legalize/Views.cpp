@@ -1832,11 +1832,16 @@ LogicalResult verify(ModuleOp module, const TargetProfile &profile,
     if (!record || !record->getString("name") || !record->getArray("dims") ||
         record->getArray("dims")->size() !=
             unsigned(view ? view.getRank() : 0) ||
-        (!scalar.isF16() && !scalar.isF32() && !scalar.isBF16() &&
-         !scalar.isInteger(32) && !(view && scalar.isSignlessInteger(64)) && (view || !scalar.isUnsignedInteger(64))) ||
+        (!scalar.isF16() && !scalar.isF32() && !scalar.isBF16() && !scalar.isInteger(32) &&
+         !(view && (scalar.isF64() || scalar.isInteger(1) || scalar.isInteger(16) ||
+                    scalar.isSignlessInteger(64))) &&
+         (view || !scalar.isUnsignedInteger(64))) ||
         record->getString("dtype") != (scalar.isF16()         ? "f16"
                                        : scalar.isBF16()      ? "bf16"
                                        : scalar.isInteger(32) ? "i32"
+                                       : scalar.isInteger(16) ? "i16"
+                                       : scalar.isInteger(1)  ? "bool"
+                                       : scalar.isF64()       ? "f64"
                                        : scalar.isSignlessInteger(64) ? "i64"
                                        : scalar.isUnsignedInteger(64) ? "u64"
                                                               : "f32") ||

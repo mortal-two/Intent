@@ -5,6 +5,7 @@
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/IR/BuiltinAttributes.h"
 #include "mlir/IR/BuiltinTypes.h"
+#include "mlir/IR/TypeUtilities.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/Support/JSON.h"
 
@@ -13,6 +14,11 @@ using namespace compilerinfra;
 using namespace mlir;
 
 namespace {
+std::string fp32Intrinsic(StringRef name, const LocalOpView &view) {
+  return ("llvm_intrinsic[\"llvm." + name + "\",type_of(" + view.operand(0) +
+          ")](" + llvm::join(view.operands(), ",") + ")").str();
+}
+
 std::string mojoScalarType(Type t) {
   if (t.isIndex())
     return "Int";
@@ -22,6 +28,10 @@ std::string mojoScalarType(Type t) {
     return "BFloat16";
   if (t.isF32())
     return "Float32";
+  if (t.isF64())
+    return "Float64";
+  if (t.isInteger(16))
+    return "Int16";
   if (t.isInteger(1))
     return "Bool";
   if (t.isUnsignedInteger(64))
@@ -45,6 +55,10 @@ std::string mojoDTypeName(Type t) {
     return "DType.int64";
   if (t.isInteger(32))
     return "DType.int32";
+  if (t.isInteger(16))
+    return "DType.int16";
+  if (t.isF64())
+    return "DType.float64";
   return "DType.float32";
 }
 } // namespace
@@ -280,6 +294,12 @@ TerminalPrinter mojoMatrixPrinter() {
   binIdx("arith.floordivsi", "//", "/");
   binIdx("arith.remsi", "%", "%");
   rules["math.fma"] = PrintRule::format("var $r0 = fma($0,$1,$2)");
+  rules["math.absf"] = PrintRule::format("var $r0 = abs($0)");
+  enterLocal("arith.bitcast", [](const LocalOpView &view, PrintContext &c) {
+    c.line("var " + view.result(0).str() + " = bitcast[" +
+           mojoDTypeName(view.resultType(0)) + "](" + view.operand(0).str() + ")");
+    return llvm::Error::success();
+  });
   rules["math.floor"] = PrintRule::format("var $r0 = floor($0)");
   binIdx("arith.addf", "+", "+");
   binIdx("arith.subf", "-", "-");
@@ -307,6 +327,14 @@ TerminalPrinter mojoMatrixPrinter() {
                if (!predAttr)
                  return llvm::createStringError("arith.cmpf missing predicate");
                auto pred = static_cast<arith::CmpFPredicate>(predAttr.getInt());
+               if (isa<ShapedType>(view.operandType(0)) &&
+                   (pred == arith::CmpFPredicate::UNE ||
+                    pred == arith::CmpFPredicate::OLT)) {
+                 auto method = pred == arith::CmpFPredicate::UNE ? ".ne(" : ".lt(";
+                 c.line("var " + view.result(0).str() + " = " +
+                        view.operand(0).str() + method + view.operand(1).str() + ")");
+                 return llvm::Error::success();
+               }
                StringRef tok;
                switch (pred) {
                case arith::CmpFPredicate::OEQ:
@@ -451,7 +479,16 @@ TerminalPrinter mojoMatrixPrinter() {
   enterLocal("math.exp2",
              [](const LocalOpView &view, PrintContext &c) -> llvm::Error {
                auto x = view.operand(0).str();
-               if (isa<ShapedType>(view.resultType(0)))
+               auto type = view.resultType(0);
+               auto flags = view.attrOfType<arith::FastMathFlagsAttr>("fastmath");
+               if (c.file == "entry.c")
+                 c.line("const float " + view.result(0).str() + " = exp2f(" + x + ");");
+               else if (getElementTypeOrSelf(type).isF32() &&
+                        !(flags && bitEnumContainsAll(flags.getValue(),
+                                                     arith::FastMathFlags::afn)))
+                 c.line("var " + view.result(0).str() + " = " +
+                        fp32Intrinsic("exp2", view));
+               else if (isa<ShapedType>(type))
                  c.line("var " + view.result(0).str() + " = " + x + ".ne(" + x +
                         ").select(" + x + ", exp2(" + x + "))");
                else
@@ -468,6 +505,19 @@ TerminalPrinter mojoMatrixPrinter() {
                  auto end = c.file == "entry.c" ? ");" : ")";
                  c.line(prefix + view.result(0).str() + " = " + name + suffix +
                         "(" + view.operand(0).str() + end);
+                 return llvm::Error::success();
+               });
+
+  for (auto [op, name] : {std::pair{"tanh", "tanh"}, {"powf", "pow"}})
+    enterLocal("math." + std::string(op),
+               [name](const LocalOpView &view, PrintContext &c) -> llvm::Error {
+                 auto args = llvm::join(view.operands(), ",");
+                 auto result = view.result(0).str();
+                 if (c.file == "entry.c") {
+                   c.line("const float " + result + " = " + name + "f(" + args + ");");
+                 } else
+                   c.line("var " + result + " = " +
+                          fp32Intrinsic(name, view));
                  return llvm::Error::success();
                });
 
@@ -1550,6 +1600,7 @@ TerminalPrinter mojoMatrixPrinter() {
             c.line("from std.ffi import external_call");
           c.line("from std.math import floor, exp, sqrt, rsqrt, exp2, log, "
                  "sin, cos, log2, max, isnan, fma");
+          c.line("from std.sys import llvm_intrinsic");
           c.line("from std.sys.intrinsics import masked_load");
           c.line("from std.memory import bitcast");
           emitRoundBf16(view, c);
@@ -1776,7 +1827,8 @@ TerminalPrinter mojoMatrixPrinter() {
       [emitRoundBf16](const LocalOpView &view, PrintPoint at, PrintContext &c) -> llvm::Error {
         if (at == PrintPoint::BeginBlock) {
           c.line("from std.math import floor, exp, sqrt, rsqrt, sin, cos, "
-                 "log2, max, isnan, fma");
+                 "log, log2, exp2, max, isnan, fma");
+          c.line("from std.sys import llvm_intrinsic");
           c.line("from std.memory import bitcast");
           emitRoundBf16(view, c);
           if (view.attrOfType<BoolAttr>("uses_atomic").getValue())

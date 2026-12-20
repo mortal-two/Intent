@@ -138,11 +138,27 @@ def Iblock_rsqrt : Inst<"rsqrt", [Pure]> {
   let arguments = (ins AnyType:$input);
   let results = (outs AnyType:$result);
 }
-foreach mnemonic = ["sin", "cos", "log2"] in {
+foreach mnemonic = ["sin", "cos", "log2", "exp2", "tanh", "log"] in {
   def Iblock_#mnemonic : Inst<mnemonic, [Pure, SameOperandsAndResultType]> {
     let arguments = (ins AnyTypeOf<[F32, F32Tensor]>:$input);
     let results = (outs AnyTypeOf<[F32, F32Tensor]>:$result);
   }
+}
+foreach mnemonic = ["isnan", "isfinite"] in {
+  def Iblock_#mnemonic : Inst<mnemonic, [Pure, SameOperandsAndResultShape]> {
+    let arguments = (ins AnyTypeOf<[F32, F32Tensor]>:$input);
+    let results = (outs AnyTypeOf<[I1, I1Tensor]>:$result);
+  }
+}
+def Iblock_fma : Inst<"fma", [Pure, SameOperandsAndResultType]> {
+  let arguments = (ins AnyTypeOf<[F32, F32Tensor]>:$a,
+                       AnyTypeOf<[F32, F32Tensor]>:$b,
+                       AnyTypeOf<[F32, F32Tensor]>:$c);
+  let results = (outs AnyTypeOf<[F32, F32Tensor]>:$result);
+}
+def Iblock_pow : Inst<"pow", [Pure, SameOperandsAndResultType]> {
+  let arguments = (ins AnyTypeOf<[F32, F32Tensor]>:$lhs, AnyTypeOf<[F32, F32Tensor]>:$rhs);
+  let results = (outs AnyTypeOf<[F32, F32Tensor]>:$result);
 }
 def Iblock_sum : Inst<"sum", [Pure]> {
   let arguments = (ins AnyTensor:$input);
@@ -242,7 +258,23 @@ def Iblock_Dialect_ScatterFragment : Op<Iblock_Dialect,"scatter_fragment"> {let 
 def Iblock_Dialect_Input : Op<Iblock_Dialect,"index_read"> {let arguments=(ins Arg<AnyMemRef, "", [MemRead]>:$base,I32Tensor:$key,UnitAttr:$in_bounds);let results=(outs I32Tensor:$values);}
 def Iblock_Dialect_InputTile : Op<Iblock_Dialect,"index_read_at"> {let arguments=(ins Arg<AnyMemRef, "", [MemRead]>:$base,I32Tensor:$key,I1Tensor:$valid,UnitAttr:$in_bounds);let results=(outs I32Tensor:$values);}
 def Iblock_Dialect_Ticket : Op<Iblock_Dialect,"atomic_add"> {let arguments=(ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,I32Tensor:$key,I32:$delta,StrAttr:$ordering,UnitAttr:$in_bounds);let results=(outs I32Tensor:$values);}
+def Iblock_AtomicExchange : Op<Iblock_Dialect, "atomic_exchange"> {
+  let arguments = (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,I32Tensor:$key,I32:$desired,StrAttr:$ordering,UnitAttr:$in_bounds);
+  let results = (outs I32Tensor:$previous);
+}
+def Iblock_AtomicCas : Op<Iblock_Dialect, "atomic_cas"> {
+  let arguments = (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,I32Tensor:$key,I32:$expected,I32:$desired,StrAttr:$ordering,UnitAttr:$in_bounds);
+  let results = (outs I32Tensor:$previous);
+}
 def Iblock_Dialect_TicketTile : Op<Iblock_Dialect,"atomic_add_at"> {let arguments=(ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,I32Tensor:$key,I32:$delta,I1Tensor:$valid,StrAttr:$ordering,UnitAttr:$in_bounds);let results=(outs I32Tensor:$values);}
+def Iblock_AtomicExchangeAt : Op<Iblock_Dialect, "atomic_exchange_at"> {
+  let arguments = (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,I32Tensor:$key,I32:$desired,I1Tensor:$valid,StrAttr:$ordering,UnitAttr:$in_bounds);
+  let results = (outs I32Tensor:$previous);
+}
+def Iblock_AtomicCasAt : Op<Iblock_Dialect, "atomic_cas_at"> {
+  let arguments = (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,I32Tensor:$key,I32:$expected,I32:$desired,I1Tensor:$valid,StrAttr:$ordering,UnitAttr:$in_bounds);
+  let results = (outs I32Tensor:$previous);
+}
 def Iblock_Dialect_Put : Op<Iblock_Dialect,"unique_put"> {let arguments=(ins Arg<AnyMemRef, "", [MemWrite]>:$base,I32Tensor:$key,I32Tensor:$value,UnitAttr:$in_bounds);}
 def Iblock_Dialect_PutTile : Op<Iblock_Dialect,"unique_put_at"> {let arguments=(ins Arg<AnyMemRef, "", [MemWrite]>:$base,I32Tensor:$key,I32Tensor:$value,I1Tensor:$valid,UnitAttr:$in_bounds);}
 def Iblock_Dialect_WriteOffsets : Op<Iblock_Dialect,"write_offsets"> {let arguments=(ins Arg<AnyMemRef, "", [MemWrite]>:$offsets,Arg<AnyMemRef, "", [MemWrite]>:$total,Index:$owner,I32Tensor:$prefix);}

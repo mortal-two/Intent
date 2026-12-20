@@ -38,6 +38,7 @@ std::string probeCudaCalibration() {
 llvm::Expected<compilerinfra::TargetProfile>
 capabilities(const llvm::json::Object &options) {
   compilerinfra::TargetProfile profile;
+  profile.features.insert("indexed-atomic-exchange-cas");
   if (options.empty() || !options.getInteger("sm")) {
     profile.services.calibrationProfile =
         options.getString("calibration").value_or(probeCudaCalibration()).str();

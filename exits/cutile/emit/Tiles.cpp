@@ -124,6 +124,21 @@ TerminalPrinter cutilePrinter() {
     p.operations["math." + name] = rule;
     p.operations["ct_src." + name] = rule;
   }
+  p.operations["ct_src.exp2"] = PrintRule::format("$r0 = ct.exp2($0)");
+  p.operations["math.tanh"] = p.operations["ct_src.tanh"] = PrintRule::format(
+      "$r0 = ct.tanh($0,rounding_mode=ct.RoundingMode.FULL)");
+  p.operations["math.powf"] = p.operations["ct_src.pow"] =
+      PrintRule::format("$r0 = ct.pow($0,$1)");
+  p.operations["ct_src.log"] = PrintRule::format("$r0 = ct.log($0)");
+  p.operations["math.rsqrt"] = PrintRule::format("$r0 = ct.rsqrt($0)");
+  p.operations["ct_src.isnan"] = PrintRule::format("$r0 = ct.isnan($0)");
+  p.operations["ct_src.isfinite"] =
+      PrintRule::format("$r0 = ct.abs($0)<float('inf')");
+  auto unsupportedFma = PrintRule::local(
+      [](const LocalOpView &, PrintPoint, PrintContext &) {
+        return llvm::createStringError("cuTile SDK lacks an explicit fused multiply-add API");
+      });
+  p.operations["ct_src.fma"] = p.operations["math.fma"] = unsupportedFma;
 
   // Local rules (LocalOpView only)
   localExpr("ct_src.scaled_mma", [](const LocalOpView &v) {
@@ -427,9 +442,10 @@ TerminalPrinter cutilePrinter() {
       return "ct." + std::string(method) + "(" + llvm::join(v.operands(), ",") +
              ",rounding_mode=ct.RoundingMode.RN)";
     });
-  for (auto n : {"extf", "truncf", "extsi", "extui", "index_cast", "trunci",
-                 "sitofp", "fptosi"})
-    localExpr("arith." + std::string(n), [](const LocalOpView &v) {
+  for (auto n : {"arith.extf", "arith.truncf", "arith.extsi", "arith.extui",
+                 "arith.index_cast", "arith.trunci", "arith.sitofp",
+                 "arith.fptosi", "ct_src.cast"})
+    localExpr(n, [](const LocalOpView &v) {
       return ("ct.astype(" + v.operand(0) + "," + dtype(v.resultType(0)) + ")")
           .str();
     });

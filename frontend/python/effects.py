@@ -3,12 +3,14 @@ import ast
 
 from .intentdsl.signature import spelling
 
+ATOMIC_ARGUMENTS = {"atomic_add": 3, "atomic_exchange": 3, "atomic_cas": 4}
+
 
 def indexed_expression(capture, call, name):
-    atomic = name == "atomic_add"
+    atomic = name in ATOMIC_ARGUMENTS
     options = {kw.arg: ast.literal_eval(kw.value) for kw in call.keywords}
     expected = {"order": "relaxed", "in_bounds": True} if atomic else {"in_bounds": True}
-    if options != expected or len(call.args) != (3 if atomic else 2):
+    if options != expected or len(call.args) != ATOMIC_ARGUMENTS.get(name, 2):
         raise ValueError("indexed access needs its bounds promise and memory order")
     target = call.args[0].id
     slot = next(arg for arg in capture.args if arg["name"] == target)
@@ -17,7 +19,7 @@ def indexed_expression(capture, call, name):
         raise ValueError("expected a one-dimensional i32 buffer for indexed access")
     args = [capture.values[target], capture.expr(call.args[1])]
     if atomic:
-        args.append(capture.expr(call.args[2]))
+        args.extend(capture.expr(arg) for arg in call.args[2:])
         capture.updated.add(target)
     return capture.emit(name if atomic else "index_read", args, "tensor<?xi32>",
                         '{in_bounds,ordering="relaxed"}' if atomic else "{in_bounds}")
@@ -28,7 +30,7 @@ def statement(capture, call, outputs):
     options = {kw.arg: kw.value for kw in call.keywords}
     row = ("%row", "index")
     view = capture.values
-    if name == "atomic_add":
+    if name in ATOMIC_ARGUMENTS:
         indexed_expression(capture, call, name)
     elif name == "fill_ranges":
         dest, offsets, owner = call.args

@@ -9,8 +9,11 @@ def describe(a):
     import numpy as np
 
     dtype = {
+        np.dtype("bool"): "bool",
         np.dtype("float16"): "f16",
         np.dtype("float32"): "f32",
+        np.dtype("float64"): "f64",
+        np.dtype("int16"): "i16",
         np.dtype("int32"): "i32",
         np.dtype("int64"): "i64",
         np.dtype("int8"): "i8",

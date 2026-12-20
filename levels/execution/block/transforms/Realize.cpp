@@ -77,7 +77,8 @@ public:
     pureTileReads = !llvm::any_of(body.without_terminator(), [](Operation &op) {
       auto c = op.getName().stripDialect();
       return c == "prefix_scatter" || c == "unique_put" || c == "fill_ranges" ||
-             c == "write_offsets" || c == "atomic_add";
+             c == "write_offsets" || c == "atomic_add" ||
+             c == "atomic_exchange" || c == "atomic_cas";
     });
     if(gridTiles)
       tile(make("pid", {}, rw.getIndexType(),rw.getNamedAttr("axis",rw.getI32IntegerAttr(1)))->getResult(0));
@@ -94,7 +95,10 @@ public:
         make("publish_offsets",{operation.getOperand(0),operation.getOperand(1),cols,active,expr(operation.getOperand(3))},{});
         continue;
       }
-      if(code=="atomic_add"){expr(operation.getResult(0));continue;}
+      if (code == "atomic_add" || code == "atomic_exchange" || code == "atomic_cas") {
+        expr(operation.getResult(0));
+        continue;
+      }
       if(code=="unique_put"){
         make("unique_put_at",{operation.getOperand(0),expr(operation.getOperand(1)),expr(operation.getOperand(2)),active},{},operation.getAttrs());
         continue;
@@ -316,9 +320,10 @@ private:
       auto index=make("member_tile",{cols,active},vector(rw.getI32Type(),2))->getResult(0);
       local.map(v,index);return index;
     }
-    if(n=="atomic_add" || n=="index_read"){
+    if(n=="atomic_add" || n=="index_read" || n=="atomic_exchange" || n=="atomic_cas"){
       SmallVector<Value> inputs{op->getOperand(0),expr(op->getOperand(1))};
-      if(n=="atomic_add")inputs.push_back(expr(op->getOperand(2)));
+      for (Value operand : op->getOperands().drop_front(2))
+        inputs.push_back(expr(operand));
       inputs.push_back(active);
       auto fragment=make((n+"_at").str(),inputs,vector(rw.getI32Type(),2),op->getAttrs())->getResult(0);
       local.map(v,fragment);return fragment;

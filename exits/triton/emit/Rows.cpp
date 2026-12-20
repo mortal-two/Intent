@@ -167,15 +167,6 @@ llvm::Error localRowOp(const LocalOpView &v, PrintPoint point,
              ? "tl.sqrt(" + v.operand(0) + ")"
              : "tl.sqrt_rn(" + v.operand(0) + ")")
             .str();
-  } else if (n == "cast") {
-    auto t = getElementTypeOrSelf(v.resultType(0));
-    e = (v.operand(0) + ".to(tl." +
-         std::string(t.isInteger(32) ? "int32"
-                     : t.isBF16()    ? "bfloat16"
-                     : t.isF16()     ? "float16"
-                                     : "float32") +
-         ")")
-            .str();
   } else {
     return llvm::createStringError("unhandled local row operation " + n.str());
   }
@@ -269,6 +260,45 @@ llvm::Error localDynamicTile(const LocalOpView &v, PrintPoint point,
 
 void addRowRules(TerminalPrinter &printer) {
   auto &ops = printer.operations;
+  ops["triton_src.atomic_exchange_at"] = PrintRule::format(
+      "$r0 = tl.atomic_xchg($0+($1.to(tl.int64)*$0_s0),"
+      "$2,mask=$3,sem='relaxed',scope='gpu')");
+  ops["triton_src.atomic_cas_at"] = PrintRule::local(
+      [](const LocalOpView &v, PrintPoint at, PrintContext &c) {
+        if (at != PrintPoint::Enter)
+          return llvm::Error::success();
+        auto base = v.operand(0).str();
+        auto result = v.result(0).str();
+        // Triton has no masked CAS. A scalar CAS under a uniform condition
+        // skips padding and uses Triton's own suppression of duplicate threads.
+        auto lanes = result + "_lanes";
+        auto keys = result + "_keys";
+        auto active = result + "_active";
+        auto previous = result + "_previous";
+        auto lane = result + "_lane";
+        auto index = result + "_index";
+        auto key = result + "_key";
+        auto old = result + "_old";
+        c.line(lanes + " = tl.arange(0,ROWS*WIDTH)");
+        c.line(keys + " = tl.reshape(" + v.operand(1).str() + ",(ROWS*WIDTH,))");
+        c.line(active + " = tl.reshape(" + v.operand(4).str() + ",(ROWS*WIDTH,))");
+        c.line(previous + " = tl.full((ROWS*WIDTH,),0,tl.int32)");
+        c.line("for " + lane + " in range(ROWS*WIDTH):");
+        ++c.indent;
+        c.line(index + " = tl.full((1,)," + lane + ",tl.int32)");
+        c.line("if tl.reshape(tl.gather(" + active + "," + index + ",0),()):");
+        ++c.indent;
+        c.line(key + " = tl.reshape(tl.gather(" + keys + "," + index +
+               ",0),()).to(tl.int64)");
+        c.line(old + " = tl.atomic_cas(" + base + "+" + key + "*" + base +
+               "_s0," + v.operand(2).str() + "," + v.operand(3).str() +
+               ",sem='relaxed',scope='gpu')");
+        c.line(previous + " = tl.where(" + lanes + "==" + lane + "," + old +
+               "," + previous + ")");
+        c.indent -= 2;
+        c.line(result + " = tl.reshape(" + previous + ",(ROWS,WIDTH))");
+        return llvm::Error::success();
+      });
   // Declarative templates
   ops["triton_src.output_partition"] =
       PrintRule::format("if tl.program_id(1) == {index}:", "", true);
@@ -324,7 +354,7 @@ void addRowRules(TerminalPrinter &printer) {
   // Local rules (LocalOpView only)
   for (auto n : {"tiles", "yield", "pid", "offsets", "uniform", "linear_index",
                  "constant", "neutralize", "reduce", "identity", "combine",
-                 "div", "sqrt", "cast"})
+                 "div", "sqrt"})
     ops["triton_src." + std::string(n)] = PrintRule::local(localRowOp);
   for (auto n :
        {"splat", "view_offset", "fetch_add", "extract_lane", "axis_reduce", "map"})

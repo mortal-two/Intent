@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from .intentdsl.signature import (
     argument_type,
+    element_type,
     format_fastmath_attr,
     format_fastmath_inline,
     kernel_math_policy,
@@ -124,8 +125,13 @@ class Ordered:
         if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
             if ast.unparse(node.operand) == self.ns + ".inf":
                 return self.literal("0xFF800000", "f32")
+            if isinstance(node.operand, ast.Constant) and type(node.operand.value) in (int, float):
+                value = -node.operand.value
+                return self.literal(value, "index" if type(value) is int else "f32")
         if isinstance(node, ast.Name):
             return self.env[node.id]
+        if isinstance(node, ast.Constant) and type(node.value) is bool:
+            return self.literal("true" if node.value else "false", "i1")
         if isinstance(node, ast.Constant) and type(node.value) in (float, int):
             return self.literal(
                 node.value, "index" if type(node.value) is int else "f32"
@@ -133,14 +139,15 @@ class Ordered:
         if isinstance(node, ast.Subscript):
             slot, coords, axes = self.access(node)
             view = self.env[slot["name"]]
+            ty = element_type(slot["dtype"])
             if axes:
                 v = self.member_op(
-                    "slice_read", [view, *coords], f'tensor<?x{slot["dtype"]}>', axes[0]
+                    "slice_read", [view, *coords], f"tensor<?x{ty}>", axes[0]
                 )
                 self.lanes[v] = (slot, axes[0])
                 return v
             at = view.name + "[" + ", ".join(c.name for c in coords) + "]"
-            return self.emit(f"memref.load {at} : {view.type}", slot["dtype"])
+            return self.emit(f"memref.load {at} : {view.type}", ty)
         if isinstance(node, ast.BinOp):
             a, b = self.expr(node.left), self.expr(node.right)
             if a in self.lanes and b not in self.lanes:
@@ -210,7 +217,7 @@ class Ordered:
                 return self.emit(
                     f"arith.cmpi {preds[op_ty]}, {a.name}, {b.name} : {a.type}", "i1"
                 )
-            if a.type == "f32":
+            if a.type in ("f32", "f64"):
                 preds = {
                     ast.Gt: "ogt",
                     ast.GtE: "oge",
@@ -222,7 +229,7 @@ class Ordered:
                 if op_ty not in preds:
                     raise ValueError("unsupported floating comparison")
                 return self.emit(
-                    f"arith.cmpf {preds[op_ty]}, {a.name}, {b.name} : f32", "i1"
+                    f"arith.cmpf {preds[op_ty]}, {a.name}, {b.name} : {a.type}", "i1"
                 )
             raise ValueError("unsupported comparison operand type: " + a.type)
         if isinstance(node, ast.IfExp):
@@ -248,6 +255,18 @@ class Ordered:
                     "index",
                 )
             name = ast.unparse(node.func).removeprefix(self.ns + ".")
+            if name == "gather" and len(node.args) == 2:
+                options = {kw.arg: kw.value for kw in node.keywords}
+                if len(node.keywords) != 2 or options.keys() != {"valid", "fill"}:
+                    raise ValueError("guarded gather requires valid and fill")
+                view, index = node.args
+                if not isinstance(view, ast.Name) or view.id not in self.slots:
+                    raise ValueError("guarded gather requires a captured view")
+                return self.expr(ast.IfExp(
+                    test=options["valid"],
+                    body=ast.Subscript(value=view, slice=index, ctx=ast.Load()),
+                    orelse=options["fill"],
+                ))
             if (
                 name == "zeros"
                 and len(node.args) == 2
@@ -291,7 +310,7 @@ class Ordered:
                 return self.literal(float(value) if name == "f32" else int(value), name)
             if name == "cast":
                 a = self.expr(node.args[0])
-                ty = ast.unparse(node.args[1]).removeprefix(self.ns + ".")
+                ty = element_type(ast.unparse(node.args[1]).removeprefix(self.ns + "."))
                 src = a.type.removeprefix("tensor<?x").removesuffix(">")
                 if ty == src:
                     return a
@@ -319,12 +338,26 @@ class Ordered:
                     ("bf16", "f32"),
                     ("f32", "f16"),
                     ("f32", "bf16"),
+                    ("f32", "f64"),
+                    ("f64", "f32"),
                 }:
                     raise ValueError("unsupported ordered cast")
-                op = "extf" if ty == "f32" else "truncf"
+                op = "extf" if ty == "f64" or (ty == "f32" and src != "f64") else "truncf"
                 if a in self.lanes:
                     ty = f"tensor<?x{ty}>"
                 result = self.emit(f"arith.{op} {a.name} : {a.type} to {ty}", ty)
+                if a in self.lanes:
+                    self.lanes[result] = self.lanes[a]
+                return result
+            if name == "bitcast" and len(node.args) == 2 and not node.keywords:
+                a = self.expr(node.args[0])
+                dst = ast.unparse(node.args[1]).removeprefix(self.ns + ".")
+                src = a.type.removeprefix("tensor<?x").removesuffix(">")
+                if (src, dst) not in {("i32", "f32"), ("f32", "i32"),
+                                      ("i64", "f64"), ("f64", "i64")}:
+                    raise ValueError("bitcast requires matching integer and float widths")
+                ty = f"tensor<?x{dst}>" if a in self.lanes else dst
+                result = self.emit(f"arith.bitcast {a.name} : {a.type} to {ty}", ty)
                 if a in self.lanes:
                     self.lanes[result] = self.lanes[a]
                 return result
@@ -337,13 +370,52 @@ class Ordered:
                     strip_reassoc=(a in self.ordered_carries),
                 )
                 return self.emit(f"arith.maxnumf {a.name}, {b.name}{fm} : f32", "f32")
-            if name in {"sin", "cos", "log2"} and len(node.args) == 1 and not node.keywords:
+            if (
+                name in {"sin", "cos", "log2", "exp2", "tanh", "log", "rsqrt"}
+                and len(node.args) == 1 and not node.keywords
+            ):
                 a = self.expr(node.args[0])
                 if a.type not in ("f32", "tensor<?xf32>"):
                     raise ValueError(f"{name} requires f32 scalar or row operands")
                 result = self.emit(
                     f"math.{name} {a.name}{self.fm_inline()} : {a.type}", a.type
                 )
+                if a in self.lanes:
+                    self.lanes[result] = self.lanes[a]
+                return result
+            if name in ("pow", "fma") and len(node.args) == (2 if name == "pow" else 3) and not node.keywords:
+                values = [self.expr(arg) for arg in node.args]
+                a = values[0]
+                if a.type not in ("f32", "tensor<?xf32>") or any(v.type != a.type for v in values):
+                    raise ValueError(f"{name} requires matching f32 scalar or row operands")
+                if a in self.lanes:
+                    av, ax = self.lanes[a]
+                    for value in values[1:]:
+                        bv, bx = self.lanes[value]
+                        if av["dims"][ax] != bv["dims"][bx]:
+                            raise ValueError(f"{name} row extents differ")
+                op = "powf" if name == "pow" else "fma"
+                args = ", ".join(value.name for value in values)
+                flags = self.fm_inline() if name == "pow" else ""
+                result = self.emit(
+                    f"math.{op} {args}{flags} : {a.type}", a.type,
+                )
+                if a in self.lanes:
+                    self.lanes[result] = self.lanes[a]
+                return result
+            if name in ("isnan", "isfinite") and len(node.args) == 1 and not node.keywords:
+                a = self.expr(node.args[0])
+                if a.type not in ("f32", "tensor<?xf32>"):
+                    raise ValueError(f"{name} requires f32 scalar or row operands")
+                ty = "tensor<?xi1>" if a in self.lanes else "i1"
+                if name == "isnan":
+                    result = self.emit(f"arith.cmpf une, {a.name}, {a.name} : {a.type}", ty)
+                else:
+                    bound = self.literal("0x7F800000", "f32")
+                    if a in self.lanes:
+                        bound = self.splat(bound, *self.lanes[a])
+                    magnitude = self.emit(f"math.absf {a.name} : {a.type}", a.type)
+                    result = self.emit(f"arith.cmpf olt, {magnitude.name}, {bound.name} : {a.type}", ty)
                 if a in self.lanes:
                     self.lanes[result] = self.lanes[a]
                 return result
@@ -373,6 +445,23 @@ class Ordered:
         for stmt in stmts:
             if isinstance(stmt, ast.For):
                 self.loop(stmt)
+                continue
+            if isinstance(stmt, ast.If):
+                if stmt.orelse or len(stmt.body) != 1 or not isinstance(stmt.body[0], ast.Assign):
+                    raise ValueError("guarded write requires a single InOut store")
+                store = stmt.body[0]
+                if len(store.targets) != 1 or not isinstance(store.targets[0], ast.Subscript):
+                    raise ValueError("guarded write requires a single InOut store")
+                destination = store.targets[0].value
+                if (not isinstance(destination, ast.Name) or destination.id not in self.slots
+                        or self.slots[destination.id]["direction"] != "InOut"):
+                    raise ValueError("guarded write requires an InOut view")
+                pred = self.expr(stmt.test)
+                if pred.type != "i1":
+                    raise ValueError("guarded write requires a scalar boolean")
+                self.lines.append(f"scf.if {pred.name} {{")
+                self.statements(stmt.body)
+                self.lines.append("}")
                 continue
             if not isinstance(stmt, ast.Assign) or len(stmt.targets) != 1:
                 raise ValueError(
@@ -413,7 +502,8 @@ class Ordered:
             elif isinstance(dest, ast.Subscript):
                 slot, coords, axes = self.access(dest)
                 view = self.env[slot["name"]]
-                ty = f'tensor<?x{slot["dtype"]}>' if axes else slot["dtype"]
+                elem = element_type(slot["dtype"])
+                ty = f"tensor<?x{elem}>" if axes else elem
                 if slot["direction"] not in ("Out", "InOut") or ty != v.type:
                     raise ValueError("invalid ordered store")
                 if axes:
