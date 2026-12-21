@@ -65,7 +65,7 @@ void supplyCost(Unit &u) {
             if (k == "key_counts")
               keySpan = i->getAttrOfType<IntegerAttr>("span").getInt();
             atomics += k == "atomic_add_at" || k == "atomic_exchange_at" ||
-                       k == "atomic_cas_at";
+                       k == "atomic_cas_at" || k == "atomic_rmw_at";
             hasIndexed |= k == "indexed_tile_read";
             if (k == "member_load" && i->getNumOperands() == 2) {
               auto *index = i->getOperand(1).getDefiningOp();

@@ -299,6 +299,27 @@ void addRowRules(TerminalPrinter &printer) {
         c.line(result + " = tl.reshape(" + previous + ",(ROWS,WIDTH))");
         return llvm::Error::success();
       });
+  ops["triton_src.atomic_rmw_at"] = PrintRule::local(
+      [](const LocalOpView &v, PrintPoint at, PrintContext &c) -> llvm::Error {
+        if (at != PrintPoint::Enter)
+          return llvm::Error::success();
+        static const std::map<std::string, std::string> methods = {
+            {"add", "atomic_add"}, {"exchange", "atomic_xchg"},
+            {"max", "atomic_max"}, {"min", "atomic_min"},
+            {"and", "atomic_and"}, {"or", "atomic_or"},
+            {"xor", "atomic_xor"}};
+        auto kind = v.attrOfType<StringAttr>("kind").getValue().str();
+        auto it = methods.find(kind);
+        if (it == methods.end())
+          return llvm::createStringError("unsupported Triton atomic RMW kind " + kind);
+        auto base = v.operand(0).str();
+        c.line(v.result(0) + " = tl." + it->second + "(" + base + "+(" +
+               v.operand(1) + ".to(tl.int64)*" + base + "_s0)," +
+               v.operand(2) + ",mask=" + v.operand(3) + ",sem='" +
+               v.attrOfType<StringAttr>("ordering").getValue().str() +
+               "',scope='gpu')");
+        return llvm::Error::success();
+      });
   // Declarative templates
   ops["triton_src.output_partition"] =
       PrintRule::format("if tl.program_id(1) == {index}:", "", true);

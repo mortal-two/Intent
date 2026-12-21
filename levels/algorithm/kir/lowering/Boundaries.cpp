@@ -74,7 +74,7 @@ LogicalResult verifyRowComputation(func::FuncOp fn, Block &row, ValueRange captu
   auto &axes =
       *(*args)[domainIndex].getAsObject()->getArray("dims");
   llvm::SmallDenseSet<unsigned> written;
-  bool sawWrite = false;
+  bool sawInOutWrite = false;
   for (auto &op : row) {
     auto name = op.getName().stripDialect();
     if (op.getName().getDialectNamespace() != dialect)
@@ -172,7 +172,7 @@ LogicalResult verifyRowComputation(func::FuncOp fn, Block &row, ValueRange captu
          !prefix || prefix->getName().stripDialect()!="scan_sum" || !toInt || toInt->getName().stripDialect()!="cast" ||
          toInt->getOperand(0)!=op.getOperand(3) || !written.insert(o).second || !written.insert(c).second)
         return op.emitError("unique row destinations require the inclusive count of the same predicate");
-      sawWrite=true;continue;
+      continue;
     }
     if(name=="write_offsets"){
       auto out=llvm::find(captures,op.getOperand(0)),total=llvm::find(captures,op.getOperand(1));
@@ -187,7 +187,7 @@ LogicalResult verifyRowComputation(func::FuncOp fn, Block &row, ValueRange captu
       auto *scan=op.getOperand(3).getDefiningOp();auto n=*axes.front().getAsInteger();
       if(n<=0 || n==INT64_MAX || !valid(o,n+1) || !valid(t,1) || !scan || scan->getName().stripDialect()!="scan_sum" ||
          !written.insert(o).second || !written.insert(t).second)return op.emitError("prefix must publish zero, all endpoints and its terminal count");
-      sawWrite=true;continue;
+      continue;
     }
     if(name=="fill_ranges"){
       auto dest=llvm::find(captures,op.getOperand(0));
@@ -198,7 +198,8 @@ LogicalResult verifyRowComputation(func::FuncOp fn, Block &row, ValueRange captu
         return op.emitError("sparse interval updates require initialized storage");
       continue;
     }
-    bool atomic = name == "atomic_add" || name == "atomic_exchange" || name == "atomic_cas";
+    bool atomic = name == "atomic_add" || name == "atomic_exchange" ||
+                  name == "atomic_cas" || name == "atomic_rmw";
     if(atomic || name=="index_read" || name=="unique_put"){
       auto slot=llvm::find(captures,op.getOperand(0));
       if(slot==captures.end())return op.emitError("missing indexed vector");
@@ -207,7 +208,13 @@ LogicalResult verifyRowComputation(func::FuncOp fn, Block &row, ValueRange captu
          record->getString("direction")!=(name=="index_read"?"In":"InOut") || !op.hasAttr("in_bounds"))
         return op.emitError("invalid indexed i32 access contract");
       if(atomic && op.getAttrOfType<StringAttr>("ordering")!="relaxed")return op.emitError("unsupported integer atomic ordering");
-      if ((name == "atomic_exchange" || name == "atomic_cas") &&
+      if (name == "atomic_rmw") {
+        auto kind = op.getAttrOfType<StringAttr>("kind").getValue();
+        if (kind != "add" && kind != "exchange" && kind != "max" &&
+            kind != "min" && kind != "and" && kind != "or" && kind != "xor")
+          return op.emitError("unsupported indexed atomic RMW kind");
+      }
+      if (atomic && name != "atomic_add" &&
           llvm::any_of(row, [&](Operation &other) {
             auto access = other.getName().stripDialect();
             return (access == "read" || access == "write" ||
@@ -261,17 +268,15 @@ LogicalResult verifyRowComputation(func::FuncOp fn, Block &row, ValueRange captu
         return op.emitError("expected an external view");
       bool write = name == "write" || name=="write_owner";
       bool projected=name.ends_with("_owner");
-      if (!indexed && !write && sawWrite &&
-          llvm::any_of(*args, [](const llvm::json::Value &v) {
-            return v.getAsObject()->getString("direction") == "InOut";
-          }))
+      if (!indexed && !write && sawInOutWrite)
         return op.emitError(
             "dependent read after a write requires an ordered region");
-      sawWrite |= write;
       size_t index = slot - captures.begin();
       if (indexed && !write && written.contains(index))
         return op.emitError("indexed read after a write to the same projection requires ordered control");
       auto *info = (*args)[index].getAsObject();
+      // Independent Out views are checked for overlap at the call boundary.
+      sawInOutWrite |= write && info->getString("direction") == "InOut";
       if (ownerAxis) {
         const auto &dims=*info->getArray("dims");
         if (info->getString("direction")!=(write?"Out":"In") && info->getString("direction")!="InOut")
@@ -581,14 +586,20 @@ void bind(Unit &unit) {
           [canonical](ModuleOp m, const TargetProfile &profile) {
             if (failed(intentdsl::verifyLogicalRows(m, "kir", canonical)))
               return failure();
-            if (!canonical || profile.features.count("indexed-atomic-exchange-cas"))
+            if (!canonical)
               return success();
-            auto walk = m.walk([](Operation *op) {
+            auto walk = m.walk([&](Operation *op) {
               auto name = op->getName().getStringRef();
-              if (name != "kir.atomic_exchange" && name != "kir.atomic_cas")
-                return WalkResult::advance();
-              op->emitError("target does not support indexed i32 exchange and compare-and-swap");
-              return WalkResult::interrupt();
+              if ((name == "kir.atomic_exchange" || name == "kir.atomic_cas") &&
+                  !profile.features.count("indexed-atomic-exchange-cas")) {
+                op->emitError("target does not support indexed i32 exchange and compare-and-swap");
+                return WalkResult::interrupt();
+              }
+              if (name == "kir.atomic_rmw" && !profile.features.count("indexed-atomic-rmw")) {
+                op->emitError("target does not support indexed i32 atomic RMW");
+                return WalkResult::interrupt();
+              }
+              return WalkResult::advance();
             });
             return success(!walk.wasInterrupted());
           }},

@@ -3,26 +3,37 @@ import ast
 
 from .intentdsl.signature import spelling
 
-ATOMIC_ARGUMENTS = {"atomic_add": 3, "atomic_exchange": 3, "atomic_cas": 4}
+ATOMIC_ARGUMENTS = {"atomic_add": 3, "atomic_exchange": 3, "atomic_cas": 4, "atomic_rmw": 3}
+RMW_KINDS = ("add", "exchange", "max", "min", "and", "or", "xor")
 
 
 def indexed_expression(capture, call, name):
     atomic = name in ATOMIC_ARGUMENTS
     options = {kw.arg: ast.literal_eval(kw.value) for kw in call.keywords}
+    kind = options.pop("kind", None) if name == "atomic_rmw" else None
     expected = {"order": "relaxed", "in_bounds": True} if atomic else {"in_bounds": True}
-    if options != expected or len(call.args) != ATOMIC_ARGUMENTS.get(name, 2):
+    if (options != expected or options["in_bounds"] is not True
+            or len(call.keywords) != len(options) + (name == "atomic_rmw")
+            or len(call.args) != ATOMIC_ARGUMENTS.get(name, 2)):
         raise ValueError("indexed access needs its bounds promise and memory order")
+    if name == "atomic_rmw" and kind not in RMW_KINDS:
+        raise ValueError("unsupported indexed atomic RMW kind")
     target = call.args[0].id
     slot = next(arg for arg in capture.args if arg["name"] == target)
     if (slot["direction"] != ("InOut" if atomic else "In")
             or slot["dtype"] != "i32" or len(slot["dims"]) != 1):
         raise ValueError("expected a one-dimensional i32 buffer for indexed access")
     args = [capture.values[target], capture.expr(call.args[1])]
+    attrs = "{in_bounds}"
     if atomic:
         args.extend(capture.expr(arg) for arg in call.args[2:])
+        if args[1][1] != "tensor<?xi32>" or any(arg[1] != "i32" for arg in args[2:]):
+            raise ValueError("indexed atomics require an i32 key row and i32 scalar operands")
         capture.updated.add(target)
-    return capture.emit(name if atomic else "index_read", args, "tensor<?xi32>",
-                        '{in_bounds,ordering="relaxed"}' if atomic else "{in_bounds}")
+        attrs = '{in_bounds,ordering="relaxed"}'
+        if name == "atomic_rmw":
+            attrs = f'{{in_bounds,ordering="relaxed",kind="{kind}"}}'
+    return capture.emit(name if atomic else "index_read", args, "tensor<?xi32>", attrs)
 
 
 def statement(capture, call, outputs):

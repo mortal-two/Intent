@@ -40,6 +40,7 @@ IntentDSL 只解析 Python AST 生成类型化 `kir` IR，不把内核体当作 
 - 有序访问支持 `I.bool_`、`I.i16`、`I.i64` 和 `I.f64` 视图。`I.cast` 可在 FP32 与 FP64 间进行数值转换，`I.bitcast` 可在等宽的 `f32/i32` 或 `f64/i64` 间重解释位表示。
 - `I.gather(view, index, valid=predicate, fill=value)` 按标量谓词读取一维视图。调用方保证启用的索引在界内。谓词为假时返回同元素类型的 `fill`，并跳过该读取。用 `if predicate:` 包裹一条 `InOut` 元素赋值，可在谓词为假时保留该位置的原值。
 - `I.atomic_exchange(view, keys, desired, order="relaxed", in_bounds=True)` 总是交换值。`I.atomic_cas(view, keys, expected, desired, order="relaxed", in_bounds=True)` 在原值等于 `expected` 时写入 `desired`。每个参与成员返回它观察到的原值。两者接受一个一维 `I.InOut[I.i32, ...]` 目标、一个 i32 行索引和 i32 标量操作数，当前由 Triton 和 cuTile 执行。调用方保证索引有效，并保证同一存储在并发访问期间只通过原子操作更新或读取。多个成员更新同一地址时，其先后顺序由运行时决定。
+- `I.atomic_rmw(view, keys, value, kind="max", order="relaxed", in_bounds=True)` 使用相同的视图与索引合同，原子读改写每个目标并返回更新前的值。`kind` 接受 `add`、`exchange`、`max`、`min`、`and`、`or` 和 `xor`。`add` 按 32 位回绕，`max` 和 `min` 按有符号 i32 比较，三个按位操作处理全部 32 位。Triton 和 cuTile 支持此操作。
 
 ### 结果和参照不同时怎么判断
 

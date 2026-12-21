@@ -266,6 +266,12 @@ def Iblock_AtomicCas : Op<Iblock_Dialect, "atomic_cas"> {
   let arguments = (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,I32Tensor:$key,I32:$expected,I32:$desired,StrAttr:$ordering,UnitAttr:$in_bounds);
   let results = (outs I32Tensor:$previous);
 }
+def Iblock_AtomicRmw : Op<Iblock_Dialect, "atomic_rmw"> {
+  let arguments = (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,
+                       I32Tensor:$key, I32:$value, StrAttr:$kind,
+                       StrAttr:$ordering, UnitAttr:$in_bounds);
+  let results = (outs I32Tensor:$previous);
+}
 def Iblock_Dialect_TicketTile : Op<Iblock_Dialect,"atomic_add_at"> {let arguments=(ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,I32Tensor:$key,I32:$delta,I1Tensor:$valid,StrAttr:$ordering,UnitAttr:$in_bounds);let results=(outs I32Tensor:$values);}
 def Iblock_AtomicExchangeAt : Op<Iblock_Dialect, "atomic_exchange_at"> {
   let arguments = (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,I32Tensor:$key,I32:$desired,I1Tensor:$valid,StrAttr:$ordering,UnitAttr:$in_bounds);
@@ -273,6 +279,12 @@ def Iblock_AtomicExchangeAt : Op<Iblock_Dialect, "atomic_exchange_at"> {
 }
 def Iblock_AtomicCasAt : Op<Iblock_Dialect, "atomic_cas_at"> {
   let arguments = (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,I32Tensor:$key,I32:$expected,I32:$desired,I1Tensor:$valid,StrAttr:$ordering,UnitAttr:$in_bounds);
+  let results = (outs I32Tensor:$previous);
+}
+def Iblock_AtomicRmwAt : Op<Iblock_Dialect, "atomic_rmw_at"> {
+  let arguments = (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,
+                       I32Tensor:$key, I32:$value, I1Tensor:$valid,
+                       StrAttr:$kind, StrAttr:$ordering, UnitAttr:$in_bounds);
   let results = (outs I32Tensor:$previous);
 }
 def Iblock_Dialect_Put : Op<Iblock_Dialect,"unique_put"> {let arguments=(ins Arg<AnyMemRef, "", [MemWrite]>:$base,I32Tensor:$key,I32Tensor:$value,UnitAttr:$in_bounds);}

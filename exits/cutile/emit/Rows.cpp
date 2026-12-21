@@ -417,6 +417,28 @@ void rowRules(TerminalPrinter &printer) {
           return llvm::Error::success();
         });
   }
+  ops["ct_src.atomic_rmw_at"] = PrintRule::local(
+      [](const LocalOpView &v, PrintPoint at, PrintContext &c) -> llvm::Error {
+        if (at != PrintPoint::Enter)
+          return llvm::Error::success();
+        static const std::map<std::string, std::string> methods = {
+            {"add", "atomic_add_offset"}, {"exchange", "atomic_xchg_offset"},
+            {"max", "atomic_max_offset"}, {"min", "atomic_min_offset"},
+            {"and", "atomic_and_offset"}, {"or", "atomic_or_offset"},
+            {"xor", "atomic_xor_offset"}};
+        auto kind = v.attrOfType<StringAttr>("kind").getValue().str();
+        auto it = methods.find(kind);
+        if (it == methods.end())
+          return llvm::createStringError("unsupported cuTile atomic RMW kind " + kind);
+        auto base = v.operand(0).str(), key = v.operand(1).str();
+        c.line(v.result(0).str() + " = " + base + ".get_raw_memory()." +
+               it->second + "(ct.astype(" + key + ",ct.int64)*" + base +
+               ".strides[0]," + v.operand(2) + ",mask=" + v.operand(3) +
+               " & (" + key + ">=0) & (" + key + "<" + base +
+               ".shape[0]),memory_order=ct.MemoryOrder." +
+               v.attrOfType<StringAttr>("ordering").getValue().upper() + ")");
+        return llvm::Error::success();
+      });
   ops["ct_src.ne"] = PrintRule::format("$r0 = $0!=$1");
   ops["ct_src.member_tile"] = PrintRule::format(
       "$r0 = ct.astype(ct.broadcast_to(ct.expand_dims($0,0),(R,W)),ct.int32)");

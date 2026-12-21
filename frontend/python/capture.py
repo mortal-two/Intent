@@ -142,8 +142,9 @@ class Capture:
             return self.emit(op, args, ty, attrs)
         if isinstance(n, ast.Call):
             fn = spelling(n.func, self.namespace)
-            if fn in ("atomic_add", "atomic_exchange", "atomic_cas", "gather"):
-                from .effects import indexed_expression
+            from .effects import ATOMIC_ARGUMENTS, indexed_expression
+
+            if fn in ATOMIC_ARGUMENTS or fn == "gather":
                 return indexed_expression(self,n,fn)
             if fn=="column_index" and [ast.unparse(a) for a in n.args]==[self.owner,self.row]:
                 return self.emit("member_index",[self.values[self.owner],("%row","index")],"tensor<?xi32>")
@@ -215,7 +216,10 @@ class Capture:
             if (
                 fn == "cast"
                 and len(n.args) == 2
-                and isinstance(n.args[0], ast.Constant)
+                and (isinstance(n.args[0], ast.Constant)
+                     or (isinstance(n.args[0], ast.UnaryOp)
+                         and isinstance(n.args[0].op, ast.USub)
+                         and isinstance(n.args[0].operand, ast.Constant)))
             ):
                 ty = spelling(n.args[1], self.namespace)
                 lit = ast.literal_eval(n.args[0])

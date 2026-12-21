@@ -78,7 +78,7 @@ public:
       auto c = op.getName().stripDialect();
       return c == "prefix_scatter" || c == "unique_put" || c == "fill_ranges" ||
              c == "write_offsets" || c == "atomic_add" ||
-             c == "atomic_exchange" || c == "atomic_cas";
+             c == "atomic_exchange" || c == "atomic_cas" || c == "atomic_rmw";
     });
     if(gridTiles)
       tile(make("pid", {}, rw.getIndexType(),rw.getNamedAttr("axis",rw.getI32IntegerAttr(1)))->getResult(0));
@@ -95,7 +95,8 @@ public:
         make("publish_offsets",{operation.getOperand(0),operation.getOperand(1),cols,active,expr(operation.getOperand(3))},{});
         continue;
       }
-      if (code == "atomic_add" || code == "atomic_exchange" || code == "atomic_cas") {
+      if (code == "atomic_add" || code == "atomic_exchange" ||
+          code == "atomic_cas" || code == "atomic_rmw") {
         expr(operation.getResult(0));
         continue;
       }
@@ -320,7 +321,8 @@ private:
       auto index=make("member_tile",{cols,active},vector(rw.getI32Type(),2))->getResult(0);
       local.map(v,index);return index;
     }
-    if(n=="atomic_add" || n=="index_read" || n=="atomic_exchange" || n=="atomic_cas"){
+    if(n=="atomic_add" || n=="index_read" || n=="atomic_exchange" ||
+       n=="atomic_cas" || n=="atomic_rmw"){
       SmallVector<Value> inputs{op->getOperand(0),expr(op->getOperand(1))};
       for (Value operand : op->getOperands().drop_front(2))
         inputs.push_back(expr(operand));

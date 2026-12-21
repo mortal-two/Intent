@@ -223,6 +223,12 @@ def Itsrc_AtomicCasAt : Op<Itsrc_Dialect, "atomic_cas_at"> {
   let arguments = (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,I32Tensor:$key,I32:$expected,I32:$desired,I1Tensor:$valid,StrAttr:$ordering,UnitAttr:$in_bounds);
   let results = (outs I32Tensor:$previous);
 }
+def Itsrc_AtomicRmwAt : Op<Itsrc_Dialect, "atomic_rmw_at"> {
+  let arguments = (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,
+                       I32Tensor:$key, I32:$value, I1Tensor:$valid,
+                       StrAttr:$kind, StrAttr:$ordering, UnitAttr:$in_bounds);
+  let results = (outs I32Tensor:$previous);
+}
 def Itsrc_Dialect_PutTile : Op<Itsrc_Dialect,"unique_put_at"> {let arguments=(ins AnyMemRef:$base,I32Tensor:$key,I32Tensor:$value,I1Tensor:$valid,UnitAttr:$in_bounds);}
 def Itsrc_Dialect_PublishOffsets : Op<Itsrc_Dialect,"publish_offsets"> {let arguments=(ins AnyMemRef:$offsets,AnyMemRef:$total,AnyTensor:$columns,I1Tensor:$active,I32Tensor:$prefix);}
 def Itsrc_Dialect_RangesAt : Op<Itsrc_Dialect,"fill_ranges_at"> {let arguments=(ins AnyMemRef:$out,AnyMemRef:$offsets,AnyTensor:$columns,I1Tensor:$active,I64Attr:$unit,UnitAttr:$disjoint_in_bounds);}

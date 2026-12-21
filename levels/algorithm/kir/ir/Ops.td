@@ -183,6 +183,12 @@ def Kir_AtomicCas : Op<Kir_Dialect, "atomic_cas"> {
   let arguments = (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,I32Tensor:$key,I32:$expected,I32:$desired,StrAttr:$ordering,UnitAttr:$in_bounds);
   let results = (outs I32Tensor:$previous);
 }
+def Kir_AtomicRmw : Op<Kir_Dialect, "atomic_rmw"> {
+  let arguments = (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,
+                       I32Tensor:$key, I32:$value, StrAttr:$kind,
+                       StrAttr:$ordering, UnitAttr:$in_bounds);
+  let results = (outs I32Tensor:$previous);
+}
 def Kir_Dialect_Put : Op<Kir_Dialect,"unique_put"> {let arguments=(ins AnyMemRef:$base,I32Tensor:$key,I32Tensor:$value,UnitAttr:$in_bounds);}
 def Kir_Dialect_WriteOffsets : Op<Kir_Dialect,"write_offsets"> {let arguments=(ins AnyMemRef:$offsets,AnyMemRef:$total,Index:$owner,I32Tensor:$prefix);}
 def Kir_Dialect_Ranges : Op<Kir_Dialect,"fill_ranges"> {let arguments=(ins AnyMemRef:$out,AnyMemRef:$offsets,Index:$owner,I64Attr:$unit,UnitAttr:$disjoint_in_bounds);}

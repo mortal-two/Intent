@@ -132,6 +132,12 @@ def TileSource_AtomicCasAt : Op<TileSource, "atomic_cas_at"> {
   let arguments = (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,I32Tensor:$key,I32:$expected,I32:$desired,I1Tensor:$valid,StrAttr:$ordering,UnitAttr:$in_bounds);
   let results = (outs I32Tensor:$previous);
 }
+def TileSource_AtomicRmwAt : Op<TileSource, "atomic_rmw_at"> {
+  let arguments = (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,
+                       I32Tensor:$key, I32:$value, I1Tensor:$valid,
+                       StrAttr:$kind, StrAttr:$ordering, UnitAttr:$in_bounds);
+  let results = (outs I32Tensor:$previous);
+}
 def TileSource_PutTile : Op<TileSource,"unique_put_at"> {let arguments=(ins AnyMemRef:$base,I32Tensor:$key,I32Tensor:$value,I1Tensor:$valid,UnitAttr:$in_bounds);}
 def TileSource_PublishOffsets : Op<TileSource,"publish_offsets"> {let arguments=(ins AnyMemRef:$offsets,AnyMemRef:$total,AnyTensor:$columns,I1Tensor:$active,I32Tensor:$prefix);}
 def TileSource_RangesAt : Op<TileSource,"fill_ranges_at"> {let arguments=(ins AnyMemRef:$out,AnyMemRef:$offsets,AnyTensor:$columns,I1Tensor:$active,I64Attr:$unit,UnitAttr:$disjoint_in_bounds);}
