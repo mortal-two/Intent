@@ -3,7 +3,8 @@ import ast
 
 from .intentdsl.signature import spelling
 
-ATOMIC_ARGUMENTS = {"atomic_add": 3, "atomic_exchange": 3, "atomic_cas": 4, "atomic_rmw": 3}
+ATOMIC_ARGUMENTS = {"atomic_add": 3, "atomic_exchange": 3, "atomic_cas": 4,
+                    "atomic_rmw": 3, "atomic_update": 3}
 RMW_KINDS = ("add", "exchange", "max", "min", "and", "or", "xor")
 
 
@@ -26,6 +27,8 @@ def indexed_expression(capture, call, name):
     args = [capture.values[target], capture.expr(call.args[1])]
     attrs = "{in_bounds}"
     if atomic:
+        if name == "atomic_update":
+            return capture_update(capture, target, args, call.args[2])
         args.extend(capture.expr(arg) for arg in call.args[2:])
         if args[1][1] != "tensor<?xi32>" or any(arg[1] != "i32" for arg in args[2:]):
             raise ValueError("indexed atomics require an i32 key row and i32 scalar operands")
@@ -34,6 +37,17 @@ def indexed_expression(capture, call, name):
         if name == "atomic_rmw":
             attrs = f'{{in_bounds,ordering="relaxed",kind="{kind}"}}'
     return capture.emit(name if atomic else "index_read", args, "tensor<?xi32>", attrs)
+
+
+def capture_update(capture, target, args, update):
+    from .atomic_update import update_region
+
+    if args[1][1] != "tensor<?xi32>":
+        raise ValueError("indexed atomic update requires an i32 key row")
+    region = update_region(capture.fn, update, capture.serial)
+    capture.updated.add(target)
+    return capture.emit("atomic_update", args, "tensor<?xi32>",
+                        '{in_bounds,ordering="relaxed"}', region=region)
 
 
 def statement(capture, call, outputs):

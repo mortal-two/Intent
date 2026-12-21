@@ -183,6 +183,10 @@ def Kir_AtomicCas : Op<Kir_Dialect, "atomic_cas"> {
   let arguments = (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,I32Tensor:$key,I32:$expected,I32:$desired,StrAttr:$ordering,UnitAttr:$in_bounds);
   let results = (outs I32Tensor:$previous);
 }
+include "intentdsl/levels/algorithm/kir/ir/AtomicUpdate.td"
+def Kir_AtomicUpdate : IndexedAtomicUpdate<Kir_Dialect, "atomic_update",
+    (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base, I32Tensor:$key)>;
+def Kir_AtomicUpdateYield : AtomicUpdateYield<Kir_Dialect>;
 def Kir_AtomicRmw : Op<Kir_Dialect, "atomic_rmw"> {
   let arguments = (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,
                        I32Tensor:$key, I32:$value, StrAttr:$kind,

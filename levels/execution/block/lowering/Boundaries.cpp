@@ -1,3 +1,4 @@
+#include "intentdsl/levels/algorithm/kir/ir/AtomicUpdate.h"
 #include "compilerinfra/Assembly.h"
 #include "intentdsl/levels/algorithm/kir/ir/FastMath.h"
 #include "intentdsl/levels/algorithm/kir/ir/Permutation.h"
@@ -276,13 +277,17 @@ void bind(Unit &unit) {
               return failure();
             if(ready && failed(intentdsl::verifyMapping(m,profile,"block")))
               return failure();
-            auto checked = m.walk([&](Operation *op) {
+            auto checked = m.walk<WalkOrder::PreOrder>([&](Operation *op) {
               if (op->getName().getDialectNamespace() == "func" ||
                   op == m.getOperation())
                 return WalkResult::advance();
               if (op->getName().getDialectNamespace() != "block")
                 return WalkResult::interrupt();
               auto n = op->getName().stripDialect();
+              if (n == "atomic_update" || n == "atomic_update_at")
+                return ready == (n == "atomic_update_at") &&
+                               succeeded(intentdsl::kir::verifyAtomicUpdate(op))
+                           ? WalkResult::skip() : WalkResult::interrupt();
               if (phase=="normalized" && (n=="load" || n=="store") && failed(intentdsl::block::verifyRowAccess(op)))return WalkResult::interrupt();
               bool logical = n == "parallel" || n == "end" || n == "read" ||
                              n == "write" || n == "sum" || n == "max_num";

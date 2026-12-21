@@ -439,6 +439,33 @@ void rowRules(TerminalPrinter &printer) {
                v.attrOfType<StringAttr>("ordering").getValue().upper() + ")");
         return llvm::Error::success();
       });
+  ops["ct_src.atomic_update_at"] = PrintRule::local(
+      [](const LocalOpView &v, PrintPoint at, PrintContext &c) {
+        auto result = v.result(0).str();
+        auto address = result + "_address", pending = result + "_pending";
+        auto prior = result + "_prior", observed = result + "_observed";
+        auto base = v.operand(0).str(), keys = v.operand(1).str();
+        if (at == PrintPoint::BeginBlock) {
+          c.line(address + " = ct.astype(" + keys + ",ct.int64)*" + base + ".strides[0]");
+          c.line(pending + " = " + v.operand(2) + " & (" + keys + ">=0) & (" +
+                 keys + "<" + base + ".shape[0])");
+          c.line(result + " = ct.full((R,W),0,ct.int32)");
+          c.line("while ct.sum(ct.reshape(ct.astype(" + pending +
+                 ",ct.int32),(R*W,)),axis=0) != 0:");
+          ++c.indent;
+          c.line(v.blockArguments()[0] + " = " + result);
+          c.line(prior + " = " + result);
+        } else if (at == PrintPoint::EndBlock) {
+          c.line(observed + " = " + base + ".get_raw_memory().atomic_cas_offset(" +
+                 address + "," + prior + ",_atomic_desired,mask=" + pending +
+                 ",memory_order=ct.MemoryOrder.RELAXED)");
+          c.line(result + " = ct.where(" + pending + "," + observed + "," + result + ")");
+          c.line(pending + " = " + pending + " & (" + observed + "!=" + prior + ")");
+          --c.indent;
+        }
+        return llvm::Error::success();
+      });
+  ops["ct_src.atomic_update_yield"] = PrintRule::format("_atomic_desired = $0");
   ops["ct_src.ne"] = PrintRule::format("$r0 = $0!=$1");
   ops["ct_src.member_tile"] = PrintRule::format(
       "$r0 = ct.astype(ct.broadcast_to(ct.expand_dims($0,0),(R,W)),ct.int32)");

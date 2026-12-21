@@ -320,6 +320,48 @@ void addRowRules(TerminalPrinter &printer) {
                "',scope='gpu')");
         return llvm::Error::success();
       });
+  ops["triton_src.atomic_update_at"] = PrintRule::local(
+      [](const LocalOpView &v, PrintPoint at, PrintContext &c) {
+        auto prefix = v.result(0).str();
+        auto lane = prefix + "_lane", index = prefix + "_index";
+        auto keys = prefix + "_keys", active = prefix + "_active";
+        auto prior = prefix + "_prior", observed = prefix + "_observed";
+        auto address = prefix + "_address", retry = prefix + "_retry";
+        auto lanes = prefix + "_lanes", previous = prefix + "_previous";
+        if (at == PrintPoint::BeginBlock) {
+          auto old = v.blockArguments()[0];
+          auto base = v.operand(0).str();
+          c.line(lanes + " = tl.arange(0,ROWS*WIDTH)");
+          c.line(keys + " = tl.reshape(" + v.operand(1) + ",(ROWS*WIDTH,))");
+          c.line(active + " = tl.reshape(" + v.operand(2) + ",(ROWS*WIDTH,))");
+          c.line(previous + " = tl.full((ROWS*WIDTH,),0,tl.int32)");
+          // Scalar CAS skips padded lanes because Triton has no CAS mask.
+          c.line("for " + lane + " in range(ROWS*WIDTH):");
+          ++c.indent;
+          c.line(index + " = tl.full((1,)," + lane + ",tl.int32)");
+          c.line("if tl.reshape(tl.gather(" + active + "," + index + ",0),()):");
+          ++c.indent;
+          c.line(address + " = " + base + "+tl.reshape(tl.gather(" + keys +
+                 "," + index + ",0),()).to(tl.int64)*" + base + "_s0");
+          c.line(observed + " = tl.full((),0,tl.int32)");
+          c.line(retry + " = tl.full((),True,tl.int1)");
+          c.line("while " + retry + ":");
+          ++c.indent;
+          c.line(old + " = " + observed);
+          c.line(prior + " = " + old);
+        } else if (at == PrintPoint::EndBlock) {
+          c.line(observed + " = tl.atomic_cas(" + address + "," + prior +
+                 ",_atomic_desired,sem='relaxed',scope='gpu')");
+          c.line(retry + " = " + observed + "!=" + prior);
+          --c.indent;
+          c.line(previous + " = tl.where(" + lanes + "==" + lane + "," +
+                 observed + "," + previous + ")");
+          c.indent -= 2;
+          c.line(prefix + " = tl.reshape(" + previous + ",(ROWS,WIDTH))");
+        }
+        return llvm::Error::success();
+      });
+  ops["triton_src.atomic_update_yield"] = PrintRule::format("_atomic_desired = $0");
   // Declarative templates
   ops["triton_src.output_partition"] =
       PrintRule::format("if tl.program_id(1) == {index}:", "", true);

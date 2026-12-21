@@ -132,6 +132,10 @@ def TileSource_AtomicCasAt : Op<TileSource, "atomic_cas_at"> {
   let arguments = (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,I32Tensor:$key,I32:$expected,I32:$desired,I1Tensor:$valid,StrAttr:$ordering,UnitAttr:$in_bounds);
   let results = (outs I32Tensor:$previous);
 }
+include "intentdsl/levels/algorithm/kir/ir/AtomicUpdate.td"
+def TileSource_AtomicUpdateAt : IndexedAtomicUpdate<TileSource, "atomic_update_at",
+    (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base, I32Tensor:$key, I1Tensor:$valid)>;
+def TileSource_AtomicUpdateYield : AtomicUpdateYield<TileSource>;
 def TileSource_AtomicRmwAt : Op<TileSource, "atomic_rmw_at"> {
   let arguments = (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,
                        I32Tensor:$key, I32:$value, I1Tensor:$valid,

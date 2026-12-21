@@ -1,3 +1,4 @@
+#include "intentdsl/levels/algorithm/kir/ir/AtomicUpdate.h"
 #include "../capabilities/Index.h"
 
 #include "compilerinfra/Assembly.h"
@@ -1876,7 +1877,10 @@ LogicalResult verify(ModuleOp module, const TargetProfile &profile,
   }
   if(callable && failed(intentdsl::block::verifyRowProgram(fn,"ct_src")))return failure();
   const auto *factsPtr = profile.services.get<intentdsl::CallFacts>();
-  auto res = module.walk([&](Operation *op) {
+  auto res = module.walk<WalkOrder::PreOrder>([&](Operation *op) {
+    if (op->getName().getStringRef() == "ct_src.atomic_update_at")
+      return succeeded(intentdsl::kir::verifyAtomicUpdate(op)) ? WalkResult::skip()
+                                                               : WalkResult::interrupt();
     if (callable && isa<arith::ConstantOp, arith::BitcastOp, arith::IndexCastOp, arith::ExtFOp, arith::TruncFOp,
                         scf::ForOp, scf::YieldOp>(op))
       return WalkResult::advance();

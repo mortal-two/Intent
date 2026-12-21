@@ -379,7 +379,7 @@ LogicalResult verifyProgram(ModuleOp m, const compilerinfra::TargetProfile &p,
       }
       if(name=="dsa.unique_put" || name=="block.atomic_add_at" ||
          name=="block.atomic_exchange_at" || name=="block.atomic_cas_at" ||
-         name=="block.atomic_rmw_at" ||
+         name=="block.atomic_rmw_at" || name=="block.atomic_update_at" ||
          name=="block.index_read_at"){
         if(item.getOperands().back()!=body.front().getResult(2))return WalkResult::interrupt();
         auto arg=dyn_cast<BlockArgument>(item.getOperand(0));

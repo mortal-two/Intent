@@ -17,7 +17,7 @@ void registerElementTraversal(Unit &u,bool indirect) {
       writes |= n == "write";
       gathers |= n == "gather_row";
       effects |= n == "atomic_add" || n == "atomic_exchange" || n == "atomic_cas" ||
-                 n == "atomic_rmw" || n == "unique_put" ||
+                 n == "atomic_rmw" || n == "atomic_update" || n == "unique_put" ||
                  n == "prefix_scatter" || n == "fill_ranges" ||
                  n == "write_offsets";
       collective |= n == "sum" || n == "max_num" || n == "welford" || n=="scan_sum" || n=="ordered_sum" || n=="count_keys" || n=="column_sum";

@@ -173,6 +173,8 @@ class Ordered:
                     ast.Div: "divf",
                 }
             )
+            if a.type in ("i32", "i64"):
+                ops.update({ast.BitAnd: "andi", ast.BitOr: "ori", ast.BitXor: "xori"})
             op = ops.get(type(node.op))
             if not op:
                 raise ValueError("unsupported arithmetic on " + a.type)
@@ -315,6 +317,9 @@ class Ordered:
                 if ty == src:
                     return a
                 if a not in self.lanes:
+                    if (src, ty) in {("i32", "i64"), ("i64", "i32")}:
+                        op = "extsi" if ty == "i64" else "trunci"
+                        return self.emit(f"arith.{op} {a.name} : {src} to {ty}", ty)
                     if (src, ty) in {
                         ("i32", "index"),
                         ("i64", "index"),

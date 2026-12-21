@@ -36,13 +36,14 @@ class Capture:
             attrs.append(f'"denormal-fp-math" = "{mode}"')
         return "{" + ", ".join(attrs) + "}" if attrs else ""
 
-    def emit(self, op, args, ty=None, attrs=""):
+    def emit(self, op, args, ty=None, attrs="", region=None):
         self.serial += 1
         name = f"%v{self.serial}"
         vals = ", ".join(v for v, _ in args)
         types = ", ".join(t for _, t in args)
+        regions = f" ({{{region}}})" if region is not None else ""
         self.ops.append(
-            f'{(name+" = ") if ty else ""}"kir.{op}"({vals}) {attrs} : ({types}) -> {ty or "()"} loc("{self.fn.name}":{self.line}:1)'
+            f'{(name+" = ") if ty else ""}"kir.{op}"({vals}){regions} {attrs} : ({types}) -> {ty or "()"} loc("{self.fn.name}":{self.line}:1)'
         )
         return name, ty
 

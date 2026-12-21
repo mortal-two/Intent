@@ -1,3 +1,4 @@
+#include "intentdsl/levels/algorithm/kir/ir/AtomicUpdate.h"
 #include "../capabilities/Target.h"
 #include "compilerinfra/Assembly.h"
 #include "intentdsl/exits/triton/ir/Dialect.h"
@@ -764,7 +765,11 @@ static LogicalResult verifyBoundary(ModuleOp m, const TargetProfile &profile,
     }
   }
   bool valid = true;
-  m.walk([&](Operation *op) {
+  m.walk<WalkOrder::PreOrder>([&](Operation *op) {
+    if (op->getName().getStringRef() == "triton_src.atomic_update_at") {
+      valid &= succeeded(intentdsl::kir::verifyAtomicUpdate(op));
+      return WalkResult::skip();
+    }
     auto ns = op->getName().getDialectNamespace();
     if (ns == "triton_src") {
       auto name = op->getName().stripDialect();
@@ -793,6 +798,7 @@ static LogicalResult verifyBoundary(ModuleOp m, const TargetProfile &profile,
     }
     valid &= ns == "builtin" || ns == "func" || ns == "triton_src" ||
              (phase == "callable" && (ns == "scf" || ns == "arith"));
+    return WalkResult::advance();
   });
   if (!valid)
     return failure();

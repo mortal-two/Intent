@@ -40,6 +40,7 @@ capabilities(const llvm::json::Object &options) {
   compilerinfra::TargetProfile profile;
   profile.features.insert("indexed-atomic-exchange-cas");
   profile.features.insert("indexed-atomic-rmw");
+  profile.features.insert("indexed-atomic-update");
   if (options.empty() || !options.getInteger("sm")) {
     profile.services.calibrationProfile =
         options.getString("calibration").value_or(probeCudaCalibration()).str();

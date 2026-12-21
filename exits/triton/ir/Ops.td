@@ -223,6 +223,10 @@ def Itsrc_AtomicCasAt : Op<Itsrc_Dialect, "atomic_cas_at"> {
   let arguments = (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,I32Tensor:$key,I32:$expected,I32:$desired,I1Tensor:$valid,StrAttr:$ordering,UnitAttr:$in_bounds);
   let results = (outs I32Tensor:$previous);
 }
+include "intentdsl/levels/algorithm/kir/ir/AtomicUpdate.td"
+def Itsrc_AtomicUpdateAt : IndexedAtomicUpdate<Itsrc_Dialect, "atomic_update_at",
+    (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base, I32Tensor:$key, I1Tensor:$valid)>;
+def Itsrc_AtomicUpdateYield : AtomicUpdateYield<Itsrc_Dialect>;
 def Itsrc_AtomicRmwAt : Op<Itsrc_Dialect, "atomic_rmw_at"> {
   let arguments = (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,
                        I32Tensor:$key, I32:$value, I1Tensor:$valid,

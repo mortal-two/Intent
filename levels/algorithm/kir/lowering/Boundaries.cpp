@@ -1,3 +1,4 @@
+#include "intentdsl/levels/algorithm/kir/ir/AtomicUpdate.h"
 #include "SharedPartials.h"
 #include "intentdsl/levels/algorithm/kir/ir/SiblingFold.h"
 #include "compilerinfra/Assembly.h"
@@ -199,7 +200,8 @@ LogicalResult verifyRowComputation(func::FuncOp fn, Block &row, ValueRange captu
       continue;
     }
     bool atomic = name == "atomic_add" || name == "atomic_exchange" ||
-                  name == "atomic_cas" || name == "atomic_rmw";
+                  name == "atomic_cas" || name == "atomic_rmw" ||
+                  name == "atomic_update";
     if(atomic || name=="index_read" || name=="unique_put"){
       auto slot=llvm::find(captures,op.getOperand(0));
       if(slot==captures.end())return op.emitError("missing indexed vector");
@@ -214,6 +216,8 @@ LogicalResult verifyRowComputation(func::FuncOp fn, Block &row, ValueRange captu
             kind != "min" && kind != "and" && kind != "or" && kind != "xor")
           return op.emitError("unsupported indexed atomic RMW kind");
       }
+      if (name == "atomic_update" && failed(intentdsl::kir::verifyAtomicUpdate(&op)))
+        return failure();
       if (atomic && name != "atomic_add" &&
           llvm::any_of(row, [&](Operation &other) {
             auto access = other.getName().stripDialect();
@@ -597,6 +601,10 @@ void bind(Unit &unit) {
               }
               if (name == "kir.atomic_rmw" && !profile.features.count("indexed-atomic-rmw")) {
                 op->emitError("target does not support indexed i32 atomic RMW");
+                return WalkResult::interrupt();
+              }
+              if (name == "kir.atomic_update" && !profile.features.count("indexed-atomic-update")) {
+                op->emitError("target does not support indexed i32 atomic updates");
                 return WalkResult::interrupt();
               }
               return WalkResult::advance();

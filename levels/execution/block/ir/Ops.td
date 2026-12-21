@@ -266,6 +266,12 @@ def Iblock_AtomicCas : Op<Iblock_Dialect, "atomic_cas"> {
   let arguments = (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,I32Tensor:$key,I32:$expected,I32:$desired,StrAttr:$ordering,UnitAttr:$in_bounds);
   let results = (outs I32Tensor:$previous);
 }
+include "intentdsl/levels/algorithm/kir/ir/AtomicUpdate.td"
+def Iblock_AtomicUpdate : IndexedAtomicUpdate<Iblock_Dialect, "atomic_update",
+    (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base, I32Tensor:$key)>;
+def Iblock_AtomicUpdateAt : IndexedAtomicUpdate<Iblock_Dialect, "atomic_update_at",
+    (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base, I32Tensor:$key, I1Tensor:$valid)>;
+def Iblock_AtomicUpdateYield : AtomicUpdateYield<Iblock_Dialect>;
 def Iblock_AtomicRmw : Op<Iblock_Dialect, "atomic_rmw"> {
   let arguments = (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,
                        I32Tensor:$key, I32:$value, StrAttr:$kind,

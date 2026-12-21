@@ -42,6 +42,7 @@ llvm::Expected<TargetProfile> capabilities(const llvm::json::Object &options) {
   TargetProfile profile;
   profile.features.insert("indexed-atomic-exchange-cas");
   profile.features.insert("indexed-atomic-rmw");
+  profile.features.insert("indexed-atomic-update");
   auto arch = options.getInteger("sm");
   if (!arch) {
     profile.services.calibrationProfile =

@@ -78,7 +78,8 @@ public:
       auto c = op.getName().stripDialect();
       return c == "prefix_scatter" || c == "unique_put" || c == "fill_ranges" ||
              c == "write_offsets" || c == "atomic_add" ||
-             c == "atomic_exchange" || c == "atomic_cas" || c == "atomic_rmw";
+             c == "atomic_exchange" || c == "atomic_cas" ||
+             c == "atomic_rmw" || c == "atomic_update";
     });
     if(gridTiles)
       tile(make("pid", {}, rw.getIndexType(),rw.getNamedAttr("axis",rw.getI32IntegerAttr(1)))->getResult(0));
@@ -96,7 +97,7 @@ public:
         continue;
       }
       if (code == "atomic_add" || code == "atomic_exchange" ||
-          code == "atomic_cas" || code == "atomic_rmw") {
+          code == "atomic_cas" || code == "atomic_rmw" || code == "atomic_update") {
         expr(operation.getResult(0));
         continue;
       }
@@ -329,6 +330,20 @@ private:
       inputs.push_back(active);
       auto fragment=make((n+"_at").str(),inputs,vector(rw.getI32Type(),2),op->getAttrs())->getResult(0);
       local.map(v,fragment);return fragment;
+    }
+    if (n == "atomic_update") {
+      auto key = expr(op->getOperand(1));
+      OperationState state(loc, "block.atomic_update_at");
+      state.addOperands({op->getOperand(0), key, active});
+      state.addTypes(vector(rw.getI32Type(), 2));
+      state.addAttributes(op->getAttrs());
+      state.addRegion();
+      auto *update = rw.create(state);
+      IRMapping mapping;
+      op->getRegion(0).cloneInto(&update->getRegion(0), mapping);
+      auto result = update->getResult(0);
+      local.map(v, result);
+      return result;
     }
     if (n == "read") {
       auto view = op->getOperand(0);
