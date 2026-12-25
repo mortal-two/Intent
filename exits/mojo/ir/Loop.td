@@ -405,6 +405,10 @@ def MojoAtomicFetchAddI32 : RowInst<"atomic_fetch_add_i32"> {
   let arguments=(ins AnyType:$ptr, Index:$offset, I32:$delta);
   let results=(outs I32:$old_value);
 }
+def MojoAtomicFetchAddF32 : RowInst<"atomic_fetch_add_f32"> {
+  let arguments=(ins AnyType:$ptr, Index:$offset, F32:$delta);
+  let results=(outs F32:$old_value);
+}
 def MojoMemcpyElems : RowInst<"memcpy_elems"> {
   let arguments=(ins AnyType:$dst, Index:$dst_off, AnyType:$src, Index:$src_off, Index:$count);
 }

@@ -922,6 +922,8 @@ struct RowLowerer {
           unsigned dstIdx = slotIndex(v.getOperand(0));
           Value kIdx = asInt(b, loc, vals.lookup(v.getOperand(1)));
           Value delta = vals.lookup(v.getOperand(2));
+          Type valueTy = delta.getType();
+          bool isF32 = valueTy.isF32();
           if (keyLoIdx) {
             Value geLo = b.create<arith::CmpIOp>(loc, arith::CmpIPredicate::sge,
                                                  kIdx, keyLoIdx);
@@ -935,14 +937,16 @@ struct RowLowerer {
           Value old;
           if (task.hasAttr("cpu.single_dispatcher") || keyLoIdx) {
             old = makeOp(b, loc, "load_scalar", {slots[dstIdx].ptrVal, dAddr},
-                         {b.getI32Type()})
+                         {valueTy})
                       ->getResult(0);
+            Value next = isF32
+                             ? b.create<arith::AddFOp>(loc, old, delta).getResult()
+                             : b.create<arith::AddIOp>(loc, old, delta).getResult();
             makeOp(b, loc, "store_scalar",
-                   {slots[dstIdx].ptrVal, dAddr,
-                    b.create<arith::AddIOp>(loc, old, delta)});
+                   {slots[dstIdx].ptrVal, dAddr, next});
           } else {
-            old = makeOp(b, loc, "atomic_fetch_add_i32",
-                         {slots[dstIdx].ptrVal, dAddr, delta}, {b.getI32Type()})
+            old = makeOp(b, loc, isF32 ? "atomic_fetch_add_f32" : "atomic_fetch_add_i32",
+                         {slots[dstIdx].ptrVal, dAddr, delta}, {valueTy})
                       ->getResult(0);
           }
           vals.map(v.getResult(0), old);

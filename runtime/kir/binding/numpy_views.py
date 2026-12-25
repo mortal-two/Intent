@@ -12,8 +12,6 @@ def describe(a):
         np.dtype("bool"): "bool",
         np.dtype("float16"): "f16",
         np.dtype("float32"): "f32",
-        np.dtype("float64"): "f64",
-        np.dtype("int16"): "i16",
         np.dtype("int32"): "i32",
         np.dtype("int64"): "i64",
         np.dtype("int8"): "i8",
@@ -62,7 +60,6 @@ def allocate(shape, dtype, device):
             "i1": "bool",
             "i8": "int8",
             "u8": "uint8",
-            "i16": "int16",
             "u16": "uint16",
             "f16": "float16",
             "i32": "int32",
@@ -70,7 +67,6 @@ def allocate(shape, dtype, device):
             "f32": "float32",
             "i64": "int64",
             "u64": "uint64",
-            "f64": "float64",
         }[dtype]
     return np.empty(shape, dtype=np_dt)
 

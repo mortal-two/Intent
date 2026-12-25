@@ -18,51 +18,6 @@ def device_for(backend):
     return torch, "cuda"
 
 
-@pytest.mark.parametrize("backend", ["triton", "cutile", "mojo"])
-def test_guarded_gather_and_inout_write(backend):
-    from conftest import resolve_compiler_library
-    import intentdsl as I
-
-    torch, device = device_for(backend)
-
-    @I.kernel
-    def update(
-        source: I.In[I.f64, ("S",)],
-        indices: I.In[I.i64, ("M", "N")],
-        enabled: I.In[I.bool_, ("M", "N")],
-        small: I.In[I.i16, ("M", "N")],
-        out: I.InOut[I.f64, ("M", "N")],
-        bits: I.Out[I.i64, ("M", "N")],
-        copied: I.Out[I.i16, ("M", "N")],
-    ):
-        for row in I.parallel(out.dim(0)):
-            for col in I.parallel(out.dim(1)):
-                key = I.cast(indices[row, col], I.index)
-                if enabled[row, col]:
-                    out[row, col] = I.gather(
-                        source, key, valid=key >= 0, fill=I.cast(-1.0, I.f64)
-                    )
-                bits[row, col] = I.bitcast(out[row, col], I.i64)
-                copied[row, col] = small[row, col]
-
-    source = torch.tensor([1.0 + 2**-45, 0, 2.0 + 2**-45, 0, 3.0],
-                          dtype=torch.float64, device=device)[::2]
-    indices = torch.tensor([[1, -4, 2**35, 0]], dtype=torch.int64, device=device)
-    enabled = torch.tensor([[True, True, False, True]], device=device)
-    small = torch.tensor([[-32768, -1, 0, 32767]], dtype=torch.int16, device=device)
-    out = torch.full_like(indices, 99.0, dtype=torch.float64)
-    bits, copied = torch.empty_like(indices), torch.empty_like(small)
-
-    I.jit(update, backend=backend, library=resolve_compiler_library())(
-        source, indices, enabled, small, out, bits, copied
-    )
-    expected = torch.tensor([[2.0 + 2**-45, -1.0, 99.0, 1.0 + 2**-45]],
-                            dtype=torch.float64, device=device)
-    assert torch.equal(out, expected)
-    assert torch.equal(bits, expected.view(torch.int64))
-    assert torch.equal(copied, small)
-
-
 @pytest.mark.parametrize("backend", ["triton", "cutile"])
 def test_indexed_atomics_keep_old_values_and_preserve_tail(backend):
     from conftest import resolve_compiler_library

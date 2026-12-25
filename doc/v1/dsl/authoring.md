@@ -27,7 +27,7 @@ Rank-0 view 使用空索引 tuple：`value = view[()]` 读取 scalar，`view[()]
 
 完整切片的数量与 rank 一致：一维 view 使用 `view[:]`，二维 view 使用 `view[:, :]`。每个 `:` 消费一个已有轴，不创建额外轴；一维 view 上的 `view[:, :]` 因索引轴数超过 rank 而不合法。Tensor value 的切片遵守同一轴数规则。
 
-Literal 首次形成 runtime value 时若没有 expected dtype，Python `bool/int/float` 分别采用 `bool/i64/f64`。需要 f32 的循环状态可用 `I.cast(1.0, I.f32)` 初始化；后续使用不会反向改变它的 dtype。正/负无穷常量使用 `I.inf` / `-I.inf`，可写 `I.cast(I.inf, I.f32)` 指定 dtype。
+Literal 首次形成 runtime value 时若没有 expected dtype，Python `bool/int/float` 分别采用 `bool/i64/f32`。需要 f32 的循环状态可用 `I.cast(1.0, I.f32)` 初始化；后续使用不会反向改变它的 dtype。正/负无穷常量使用 `I.inf` / `-I.inf`，可写 `I.cast(I.inf, I.f32)` 指定 dtype。
 
 `I.exp2(x, approximate=True)`、`I.tanh(x, approximate=True)` 和 `I.fdiv(x, y, approximate=True)` 是已有的显式近似浮点接口；省略 `approximate` 时保持普通运算。非默认模式要求 operands/result 为 `I.f32`，`approximate` 必须是 constexpr bool。`exp2/fdiv` 还接受独立的 `flush_to_zero`，默认 `False`，仅在近似模式下可启用。各接口的误差界限、特殊值和 subnormal 规则见[显式近似数学](types-numerics-and-effects.md#51-显式近似数学)；这是逐操作数值合同，不改变相邻运算、归约精度或求值顺序。
 

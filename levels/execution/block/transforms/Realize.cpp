@@ -328,7 +328,8 @@ private:
       for (Value operand : op->getOperands().drop_front(2))
         inputs.push_back(expr(operand));
       inputs.push_back(active);
-      auto fragment=make((n+"_at").str(),inputs,vector(rw.getI32Type(),2),op->getAttrs())->getResult(0);
+      auto element = getElementTypeOrSelf(op->getResult(0).getType());
+      auto fragment=make((n+"_at").str(),inputs,vector(element,2),op->getAttrs())->getResult(0);
       local.map(v,fragment);return fragment;
     }
     if (n == "atomic_update") {

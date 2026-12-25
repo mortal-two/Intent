@@ -174,7 +174,7 @@ def Kir_Dialect_Different : Op<Kir_Dialect,"ne"> {let arguments=(ins AnyType:$lh
 def Kir_Dialect_ColumnsI32 : Op<Kir_Dialect,"member_index"> {let arguments=(ins AnyMemRef:$domain,Index:$row);let results=(outs I32Tensor:$members);}
 def Kir_Dialect_PrefixScatter : Op<Kir_Dialect,"prefix_scatter"> {let arguments=(ins AnyMemRef:$output,AnyMemRef:$counts,Index:$owner,I1Tensor:$predicate,I32Tensor:$prefix,I32Tensor:$values,I32Attr:$fill);}
 def Kir_Dialect_Input : Op<Kir_Dialect,"index_read"> {let arguments=(ins AnyMemRef:$base,I32Tensor:$key,UnitAttr:$in_bounds);let results=(outs I32Tensor:$values);}
-def Kir_Dialect_Ticket : Op<Kir_Dialect,"atomic_add"> {let arguments=(ins AnyMemRef:$base,I32Tensor:$key,I32:$delta,StrAttr:$ordering,UnitAttr:$in_bounds);let results=(outs I32Tensor:$values);}
+def Kir_Dialect_Ticket : Op<Kir_Dialect,"atomic_add"> {let arguments=(ins AnyMemRef:$base,I32Tensor:$key,AnyTypeOf<[I32,F32]>:$delta,StrAttr:$ordering,UnitAttr:$in_bounds);let results=(outs AnyTypeOf<[I32Tensor,F32Tensor]>:$values);}
 def Kir_AtomicExchange : Op<Kir_Dialect, "atomic_exchange"> {
   let arguments = (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,I32Tensor:$key,I32:$desired,StrAttr:$ordering,UnitAttr:$in_bounds);
   let results = (outs I32Tensor:$previous);

@@ -6,9 +6,9 @@
 
 - `bool`；
 - signed 64-bit logical `index`；
-- `i8/i16/i32/i64`；
+- `i8/i32/i64`；
 - `u8/u16/u32/u64`；
-- `f16/bf16/f32/f64`；
+- `f16/bf16/f32`；
 - 明确定义bit encoding的`f8e4m3fn/f8e5m2`；
 - typed tuples/records；
 - ranked tensor values；
@@ -37,7 +37,7 @@ Ranked tensor与external view的`.shape`是logical extent tuple；dynamic member
 
 ## 3. Literals 与 promotion
 
-Python literal是untyped source literal，可以按直接使用位置的expected dtype实例化，前提是其值可表示。首次形成runtime value而没有expected dtype时，Python `bool/int/float`分别实例化为`bool/i64/f64`；后续使用不反向改变已形成value的dtype。
+Python literal是untyped source literal，可以按直接使用位置的expected dtype实例化，前提是其值可表示。首次形成runtime value而没有expected dtype时，Python `bool/int/float`分别实例化为`bool/i64/f32`；后续使用不反向改变已形成value的dtype。
 
 Pointwise表达式在frontend确定结果dtype，再以显式typed operations进入KIR；不让provider默认promotion重新决定逻辑结果。下面的混合runtime dtype显式转换规则是本surface的数值选择，不是Triton或typed IR的必然要求。跨provider一致性来自统一的语言规则及其lowering，不要求所有语言都禁止implicit promotion：
 
@@ -48,10 +48,10 @@ Pointwise表达式在frontend确定结果dtype，再以显式typed operations进
 
 `reduce.sum`与`cumsum`在未显式给出accumulator dtype时使用：
 
-- `i8/i16 -> i32`，`u8/u16 -> u32`；
+- `i8 -> i32`，`u8/u16 -> u32`；
 - `i32/i64/u32/u64`保持输入dtype；
 - `f8e4m3fn/f8e5m2/f16/bf16 -> f32`；
-- `f32/f64`保持输入dtype。
+- `f32`保持输入dtype。
 
 其它builtin reduce与cummax默认保持输入dtype，除非surface明确要求另一result schema。Dot/matvec/vecmat/matmul保持与contract相同的显式accumulator/result dtype，不从provider推导输入精度；outer使用普通同dtype乘法。
 
@@ -83,7 +83,7 @@ fixed-width integers使用二进制补码与modulo arithmetic：
 在非正整数极点（包括正负零）和正负无穷处返回 `+inf`；NaN 输入返回 NaN。
 结果使用原浮点 dtype，仍受该格式的表示范围与普通转换规则约束。
 
-`I.asin(x)` 计算反正弦主值，结果位于 `[-pi/2, pi/2]`，保留 signed zero；`abs(x) > 1`（包括无穷）或 NaN 输入返回 NaN。它保持输入的浮点 dtype 与 shape，采用数学库精度，不承诺 correctly-rounded 或内部近似式的逐步舍入结果。低于 f32 精度的输入按 f32 求值后遵循普通 cast 规则返回原 dtype；f32/f64 使用对应精度求值。特殊值规则对齐 [libdevice asin](https://docs.nvidia.com/cuda/libdevice-users-guide/__nv_asinf.html)。
+`I.asin(x)` 计算反正弦主值，结果位于 `[-pi/2, pi/2]`，保留 signed zero；`abs(x) > 1`（包括无穷）或 NaN 输入返回 NaN。它保持输入的浮点 dtype 与 shape，采用数学库精度，不承诺 correctly-rounded 或内部近似式的逐步舍入结果。低于 f32 精度的输入按 f32 求值后遵循普通 cast 规则返回原 dtype；f32 使用对应精度求值。特殊值规则对齐 [libdevice asin](https://docs.nvidia.com/cuda/libdevice-users-guide/__nv_asinf.html)。
 
 `I.log1p(x)`、`I.erfc(x)`、`I.i0(x)` 是 pure 逐元素数学库函数，保持输入的浮点 dtype 与 shape：
 
@@ -91,7 +91,7 @@ fixed-width integers使用二进制补码与modulo arithmetic：
 - `erfc` 计算互补误差函数，不按先舍入 `erf(x)` 再从 1 相减的普通运算组合定义；正负零返回 1，`+inf` 返回 `+0`，`-inf` 返回 2。
 - `i0` 计算第一类零阶修正贝塞尔函数，是偶函数；正负零返回 1，正负无穷返回 `+inf`，有限大值受结果格式的溢出规则约束。
 
-三者均传播 NaN。它们采用数学库精度，不承诺 correctly-rounded 或内部近似式的逐步舍入结果。`f32/f64` 相对对应格式 RN-even 结果的最大 ULP 误差分别为：`log1p` 1/1、`erfc` 4/5、`i0` 6/6；更低精度浮点输入按 f32 求值后遵循普通 cast 规则返回原 dtype。这些界限参照 [CUDA 数学库精度说明](https://docs.nvidia.com/cuda/archive/12.8.0/cuda-c-programming-guide/index.html#mathematical-functions-appendix)，不改变相邻普通算术、显式近似或 FTZ 的合同。
+三者均传播 NaN。它们采用数学库精度，不承诺 correctly-rounded 或内部近似式的逐步舍入结果。`f32` 相对对应格式 RN-even 结果的最大 ULP 误差为：`log1p` 1、`erfc` 4、`i0` 6；更低精度浮点输入按 f32 求值后遵循普通 cast 规则返回原 dtype。这些界限参照 [CUDA 数学库精度说明](https://docs.nvidia.com/cuda/archive/12.8.0/cuda-c-programming-guide/index.html#mathematical-functions-appendix)，不改变相邻普通算术、显式近似或 FTZ 的合同。
 
 ### 5.1 显式近似数学
 

@@ -214,7 +214,7 @@ def Itsrc_Dialect_Different : Op<Itsrc_Dialect,"ne"> {let arguments=(ins AnyType
 def Itsrc_Dialect_ColumnsTile : Op<Itsrc_Dialect,"member_tile"> {let arguments=(ins AnyTensor:$columns,I1Tensor:$active);let results=(outs I32Tensor:$members);}
 def Itsrc_Dialect_ScatterFragment : Op<Itsrc_Dialect,"scatter_fragment"> {let arguments=(ins AnyMemRef:$output,AnyMemRef:$counts,AnyTensor:$rows,AnyTensor:$columns,I1Tensor:$active,I1Tensor:$predicate,I32Tensor:$prefix,I32Tensor:$values,I32Attr:$fill);}
 def Itsrc_Dialect_InputTile : Op<Itsrc_Dialect,"index_read_at"> {let arguments=(ins AnyMemRef:$base,I32Tensor:$key,I1Tensor:$valid,UnitAttr:$in_bounds);let results=(outs I32Tensor:$values);}
-def Itsrc_Dialect_TicketTile : Op<Itsrc_Dialect,"atomic_add_at"> {let arguments=(ins AnyMemRef:$base,I32Tensor:$key,I32:$delta,I1Tensor:$valid,StrAttr:$ordering,UnitAttr:$in_bounds);let results=(outs I32Tensor:$values);}
+def Itsrc_Dialect_TicketTile : Op<Itsrc_Dialect,"atomic_add_at"> {let arguments=(ins AnyMemRef:$base,I32Tensor:$key,AnyTypeOf<[I32,F32]>:$delta,I1Tensor:$valid,StrAttr:$ordering,UnitAttr:$in_bounds);let results=(outs AnyTypeOf<[I32Tensor,F32Tensor]>:$values);}
 def Itsrc_AtomicExchangeAt : Op<Itsrc_Dialect, "atomic_exchange_at"> {
   let arguments = (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,I32Tensor:$key,I32:$desired,I1Tensor:$valid,StrAttr:$ordering,UnitAttr:$in_bounds);
   let results = (outs I32Tensor:$previous);

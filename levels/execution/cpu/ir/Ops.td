@@ -150,7 +150,7 @@ def Cpu_Dialect_ColumnsI32 : Op<Cpu_Dialect,"member_index",[Pure]> {let argument
 def Cpu_Dialect_PrefixScatter : Op<Cpu_Dialect,"prefix_scatter"> {let arguments=(ins AnyMemRef:$output,AnyMemRef:$counts,Index:$owner,I1Tensor:$predicate,I32Tensor:$prefix,I32Tensor:$values,I32Attr:$fill);}
 def CpuPackTraversal : Op<Cpu_Dialect,"pack_members"> {let arguments=(ins AnyMemRef:$input,AnyMemRef:$output,AnyMemRef:$counts,F32Attr:$threshold,I32Attr:$fill);}
 def Cpu_Dialect_Input : Op<Cpu_Dialect,"index_read"> {let arguments=(ins AnyMemRef:$base,I32Tensor:$key,UnitAttr:$in_bounds);let results=(outs I32Tensor:$values);}
-def Cpu_Dialect_Ticket : Op<Cpu_Dialect,"atomic_add"> {let arguments=(ins AnyMemRef:$base,I32Tensor:$key,I32:$delta,StrAttr:$ordering,UnitAttr:$in_bounds);let results=(outs I32Tensor:$values);}
+def Cpu_Dialect_Ticket : Op<Cpu_Dialect,"atomic_add"> {let arguments=(ins AnyMemRef:$base,I32Tensor:$key,AnyTypeOf<[I32,F32]>:$delta,StrAttr:$ordering,UnitAttr:$in_bounds);let results=(outs AnyTypeOf<[I32Tensor,F32Tensor]>:$values);}
 def Cpu_Dialect_Put : Op<Cpu_Dialect,"unique_put"> {let arguments=(ins AnyMemRef:$base,I32Tensor:$key,I32Tensor:$value,UnitAttr:$in_bounds);}
 def CpuAtomicTraversal : Op<Cpu_Dialect,"atomic_members",[SingleBlock]> {let regions=(region AnyRegion:$body);}
 def Cpu_Dialect_WriteOffsets : Op<Cpu_Dialect,"write_offsets"> {let arguments=(ins AnyMemRef:$offsets,AnyMemRef:$total,Index:$owner,I32Tensor:$prefix);}

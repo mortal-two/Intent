@@ -29,7 +29,7 @@
 | 量化、格式转换、scaled/sparse contraction | 闭合格式、carrier、每组 scale/元数据关系、解码/舍入点、acc 类型；原始整数位运算也可表达格式 | 保留 Q4_K/Q8_K record 组关系与独立舍入点，E4M3FN 与 E8M0 scale 不折为普通整型，INT8 累加到 i32。解码分块与供数复用留给子节点。沿用 |
 | `workspace/output`、显式 fill、有序 kernel calls、主机输出 tuple | 根 view ABI 与主机 program 的 typed 调用签名相接，完整调用序列保留符号、形状表达式、初始化与依赖 | workspace 每次绑定有所有者，完成前不可释放；异步出口在同一 stream/queue 上维持作者顺序。Bench 消费真实 prepared sequence。新表面替代逐程序访问私有子对象 |
 
-类型包括 bool、带符号的 64 位逻辑 index、有/无符号 8/16/32/64 位整数、f16/bf16/f32/f64、具有确定编码的 FP8。张量有逻辑 rank 与 extent identity；物理 lane 宽度与字节填充不是元素类型。标量 literal 由期望类型定型。沿用 V1：普通 binary 两个已定型操作数的 dtype 不同时须显式 cast，比较返回 bool；结构化运算使用指定的 acc dtype 或操作规定的固定提升。支持 view offset 与非连续读，负 stride 仅在完整地址范围可绑定时使用。无法支持的 specialization 应由相应出口诊断。
+类型包括 bool、带符号的 64 位逻辑 index、有/无符号 8/32/64 位整数、f16/bf16/f32，以及具有确定编码的 FP8。张量有逻辑 rank 与 extent identity；物理 lane 宽度与字节填充不是元素类型。标量 literal 由期望类型定型。沿用 V1：普通 binary 两个已定型操作数的 dtype 不同时须显式 cast，比较返回 bool；结构化运算使用指定的 acc dtype 或操作规定的固定提升。支持 view offset 与非连续读，负 stride 仅在完整地址范围可绑定时使用。无法支持的 specialization 应由相应出口诊断。FP64 和 I16 目标视图不在当前神经网络编译合同中。
 
 BANG C 调用方可用 `intentdsl.from_buffer(data, shape=..., dtype=..., device="mlu:0")` 将连续主机字节复制为只读逻辑输入。绑定器保留显式 dtype、元素 stride 和真实分配地址；底层框架只持有 uint8 存储，不执行数值转换。这适用于旧版 torch_mlu 会缩窄的 i64 索引，以及框架尚未提供的 E4M3FN dtype。字节数必须与 shape 和 dtype 一致，投影须在分配范围内；该输入不可绑定为 InOut 或 Out，输出仍由框架正常分配。异步调用在当前 MLU stream 上记录底层存储的使用期。
 

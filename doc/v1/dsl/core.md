@@ -505,4 +505,4 @@ canonical bits operation固定Philox4x32-10。scalar logical counter按`block_co
 | relations | source subregion、index relation、sparse format schema | ragged/members/index helpers | target metadata layout、MMA hint |
 | memory/effects | external/buffer read-write、unique/reduction scatter、atomic ops、Philox bits | ordinary indexing/assignment、atomic convenience names | physical scope、storage、copy instruction、barrier/pipeline |
 
-surface shorthand必须归一到唯一canonical path；target physical information不得借shorthand回流作者程序。
+surface shorthand必须归一到唯一canonical path；target physical information不得借shorthand回流作者程序。需要显式并发协调时，作者可以使用 `I.atomic.add`、`I.atomic.exchange`、`I.atomic.compare_exchange`、`I.atomic.rmw` 和 `I.atomic.update`。当前的 `I.atomic_add`、`I.atomic_exchange`、`I.atomic_cas`、`I.atomic_rmw` 和 `I.atomic_update` 是兼容便利写法，均归一到同一 atomic RMW/CAS canonical semantics，不承诺某个硬件指令或 physical scope。`atomic_update` 表示由旧值计算替换值的 CAS 更新，不是新的硬件原语。多个贡献只要求结合归约时，应使用 `scatter_reduce` 或其正式高层 surface，而不是把硬件原子作为算法语义。

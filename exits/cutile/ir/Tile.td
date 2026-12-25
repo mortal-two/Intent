@@ -123,7 +123,7 @@ def TileSource_Different : Op<TileSource,"ne"> {let arguments=(ins AnyType:$lhs,
 def TileSource_ColumnsTile : Op<TileSource,"member_tile"> {let arguments=(ins AnyTensor:$columns,I1Tensor:$active);let results=(outs I32Tensor:$members);}
 def TileSource_ScatterFragment : Op<TileSource,"scatter_fragment"> {let arguments=(ins AnyMemRef:$output,AnyMemRef:$counts,AnyTensor:$rows,AnyTensor:$columns,I1Tensor:$active,I1Tensor:$predicate,I32Tensor:$prefix,I32Tensor:$values,I32Attr:$fill);}
 def TileSource_InputTile : Op<TileSource,"index_read_at"> {let arguments=(ins AnyMemRef:$base,I32Tensor:$key,I1Tensor:$valid,UnitAttr:$in_bounds);let results=(outs I32Tensor:$values);}
-def TileSource_TicketTile : Op<TileSource,"atomic_add_at"> {let arguments=(ins AnyMemRef:$base,I32Tensor:$key,I32:$delta,I1Tensor:$valid,StrAttr:$ordering,UnitAttr:$in_bounds);let results=(outs I32Tensor:$values);}
+def TileSource_TicketTile : Op<TileSource,"atomic_add_at"> {let arguments=(ins AnyMemRef:$base,I32Tensor:$key,AnyTypeOf<[I32,F32]>:$delta,I1Tensor:$valid,StrAttr:$ordering,UnitAttr:$in_bounds);let results=(outs AnyTypeOf<[I32Tensor,F32Tensor]>:$values);}
 def TileSource_AtomicExchangeAt : Op<TileSource, "atomic_exchange_at"> {
   let arguments = (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,I32Tensor:$key,I32:$desired,I1Tensor:$valid,StrAttr:$ordering,UnitAttr:$in_bounds);
   let results = (outs I32Tensor:$previous);

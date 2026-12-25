@@ -143,7 +143,8 @@ class Capture:
             return self.emit(op, args, ty, attrs)
         if isinstance(n, ast.Call):
             fn = spelling(n.func, self.namespace)
-            from .effects import ATOMIC_ARGUMENTS, indexed_expression
+            from .effects import ATOMIC_ARGUMENTS, indexed_expression, reject_lowering_name
+            reject_lowering_name(fn)
 
             if fn in ATOMIC_ARGUMENTS or fn == "gather":
                 return indexed_expression(self,n,fn)

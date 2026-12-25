@@ -8,6 +8,13 @@ ATOMIC_ARGUMENTS = {"atomic_add": 3, "atomic_exchange": 3, "atomic_cas": 4,
 RMW_KINDS = ("add", "exchange", "max", "min", "and", "or", "xor")
 
 
+def reject_lowering_name(name):
+    """Reject backend address and hardware-shaped names at the author surface."""
+    if (name.endswith("_at") or name.startswith("tile_atomic_")
+            or name.startswith("shared_atomic")):
+        raise ValueError(f"{name} is a backend lowering operation, not a public IntentDSL primitive")
+
+
 def indexed_expression(capture, call, name):
     atomic = name in ATOMIC_ARGUMENTS
     options = {kw.arg: ast.literal_eval(kw.value) for kw in call.keywords}
@@ -22,21 +29,23 @@ def indexed_expression(capture, call, name):
     target = call.args[0].id
     slot = next(arg for arg in capture.args if arg["name"] == target)
     if (slot["direction"] != ("InOut" if atomic else "In")
-            or slot["dtype"] != "i32" or len(slot["dims"]) != 1):
-        raise ValueError("expected a one-dimensional i32 buffer for indexed access")
+            or slot["dtype"] not in ({"i32", "f32"} if name == "atomic_add" else {"i32"})
+            or len(slot["dims"]) != 1):
+        raise ValueError("expected a one-dimensional i32 or FP32 buffer for atomic_add")
     args = [capture.values[target], capture.expr(call.args[1])]
     attrs = "{in_bounds}"
     if atomic:
         if name == "atomic_update":
             return capture_update(capture, target, args, call.args[2])
         args.extend(capture.expr(arg) for arg in call.args[2:])
-        if args[1][1] != "tensor<?xi32>" or any(arg[1] != "i32" for arg in args[2:]):
-            raise ValueError("indexed atomics require an i32 key row and i32 scalar operands")
+        if args[1][1] != "tensor<?xi32>" or any(arg[1] != slot["dtype"] for arg in args[2:]):
+            raise ValueError("indexed atomics require an i32 key row and scalar operands matching the target")
         capture.updated.add(target)
         attrs = '{in_bounds,ordering="relaxed"}'
         if name == "atomic_rmw":
             attrs = f'{{in_bounds,ordering="relaxed",kind="{kind}"}}'
-    return capture.emit(name if atomic else "index_read", args, "tensor<?xi32>", attrs)
+    result_type = f"tensor<?x{slot['dtype']}>"
+    return capture.emit(name if atomic else "index_read", args, result_type, attrs)
 
 
 def capture_update(capture, target, args, update):
@@ -52,6 +61,7 @@ def capture_update(capture, target, args, update):
 
 def statement(capture, call, outputs):
     name = spelling(call.func, capture.namespace)
+    reject_lowering_name(name)
     options = {kw.arg: kw.value for kw in call.keywords}
     row = ("%row", "index")
     view = capture.values

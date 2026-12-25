@@ -25,7 +25,7 @@ Optional third annotations use `I.constraints`, for example `I.Out[I.f32,("N",),
 
 Read/write rank-zero views with `[()]`. A full slice contains one `:` per existing axis; `view[:, :]` on rank one is illegal and creates no new axis. Tensor slicing uses the same rank rule.
 
-Without an expected dtype when first creating a runtime value, bool/int/float literals become bool/i64/f64. Later uses do not change dtype. Initialize f32 loop state explicitly, e.g. `I.cast(1.0,I.f32)`. Infinity is `I.inf` or `-I.inf`, optionally cast.
+Without an expected dtype when first creating a runtime value, bool/int/float literals become bool/i64/f32. Later uses do not change dtype. Initialize f32 loop state explicitly, e.g. `I.cast(1.0,I.f32)`. Infinity is `I.inf` or `-I.inf`, optionally cast.
 
 `I.exp2(...,approximate=True)`, `I.tanh(...,approximate=True)` and `I.fdiv(...,approximate=True)` opt into existing explicit approximate f32 contracts. Options are constexpr bool; exp2/fdiv allow `flush_to_zero=False`, enabled only with approximation. See [explicit approximate math](types-numerics-and-effects.md#51-explicit-approximate-math). These permissions do not change neighboring operations, accumulation or order.
 

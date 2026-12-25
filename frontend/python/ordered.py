@@ -219,7 +219,7 @@ class Ordered:
                 return self.emit(
                     f"arith.cmpi {preds[op_ty]}, {a.name}, {b.name} : {a.type}", "i1"
                 )
-            if a.type in ("f32", "f64"):
+            if a.type == "f32":
                 preds = {
                     ast.Gt: "ogt",
                     ast.GtE: "oge",
@@ -257,6 +257,8 @@ class Ordered:
                     "index",
                 )
             name = ast.unparse(node.func).removeprefix(self.ns + ".")
+            from .effects import reject_lowering_name
+            reject_lowering_name(name)
             if name == "gather" and len(node.args) == 2:
                 options = {kw.arg: kw.value for kw in node.keywords}
                 if len(node.keywords) != 2 or options.keys() != {"valid", "fill"}:
@@ -343,11 +345,10 @@ class Ordered:
                     ("bf16", "f32"),
                     ("f32", "f16"),
                     ("f32", "bf16"),
-                    ("f32", "f64"),
-                    ("f64", "f32"),
+                    ("f32", "f32"),
                 }:
                     raise ValueError("unsupported ordered cast")
-                op = "extf" if ty == "f64" or (ty == "f32" and src != "f64") else "truncf"
+                op = "extf" if ty == "f32" and src != "f32" else "truncf"
                 if a in self.lanes:
                     ty = f"tensor<?x{ty}>"
                 result = self.emit(f"arith.{op} {a.name} : {a.type} to {ty}", ty)
@@ -358,8 +359,7 @@ class Ordered:
                 a = self.expr(node.args[0])
                 dst = ast.unparse(node.args[1]).removeprefix(self.ns + ".")
                 src = a.type.removeprefix("tensor<?x").removesuffix(">")
-                if (src, dst) not in {("i32", "f32"), ("f32", "i32"),
-                                      ("i64", "f64"), ("f64", "i64")}:
+                if (src, dst) not in {( "i32", "f32"), ("f32", "i32")}:
                     raise ValueError("bitcast requires matching integer and float widths")
                 ty = f"tensor<?x{dst}>" if a in self.lanes else dst
                 result = self.emit(f"arith.bitcast {a.name} : {a.type} to {ty}", ty)

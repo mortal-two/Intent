@@ -159,7 +159,6 @@ class Artifact:
             "f32": "float",
             "i8": "int8_t",
             "u8": "uint8_t",
-            "i16": "int16_t",
             "f8e4m3fn": "uint8_t",
             "bf16": "uint16_t",
             "i32": "int32_t",

@@ -257,7 +257,7 @@ def Iblock_Dialect_ColumnsTile : Op<Iblock_Dialect,"member_tile",[Pure]> {let ar
 def Iblock_Dialect_ScatterFragment : Op<Iblock_Dialect,"scatter_fragment"> {let arguments=(ins Arg<AnyMemRef, "", [MemWrite]>:$output,Arg<AnyMemRef, "", [MemRead, MemWrite]>:$counts,AnyTensor:$rows,AnyTensor:$columns,I1Tensor:$active,I1Tensor:$predicate,I32Tensor:$prefix,I32Tensor:$values,I32Attr:$fill);}
 def Iblock_Dialect_Input : Op<Iblock_Dialect,"index_read"> {let arguments=(ins Arg<AnyMemRef, "", [MemRead]>:$base,I32Tensor:$key,UnitAttr:$in_bounds);let results=(outs I32Tensor:$values);}
 def Iblock_Dialect_InputTile : Op<Iblock_Dialect,"index_read_at"> {let arguments=(ins Arg<AnyMemRef, "", [MemRead]>:$base,I32Tensor:$key,I1Tensor:$valid,UnitAttr:$in_bounds);let results=(outs I32Tensor:$values);}
-def Iblock_Dialect_Ticket : Op<Iblock_Dialect,"atomic_add"> {let arguments=(ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,I32Tensor:$key,I32:$delta,StrAttr:$ordering,UnitAttr:$in_bounds);let results=(outs I32Tensor:$values);}
+def Iblock_Dialect_Ticket : Op<Iblock_Dialect,"atomic_add"> {let arguments=(ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,I32Tensor:$key,AnyTypeOf<[I32,F32]>:$delta,StrAttr:$ordering,UnitAttr:$in_bounds);let results=(outs AnyTypeOf<[I32Tensor,F32Tensor]>:$values);}
 def Iblock_AtomicExchange : Op<Iblock_Dialect, "atomic_exchange"> {
   let arguments = (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,I32Tensor:$key,I32:$desired,StrAttr:$ordering,UnitAttr:$in_bounds);
   let results = (outs I32Tensor:$previous);
@@ -278,7 +278,7 @@ def Iblock_AtomicRmw : Op<Iblock_Dialect, "atomic_rmw"> {
                        StrAttr:$ordering, UnitAttr:$in_bounds);
   let results = (outs I32Tensor:$previous);
 }
-def Iblock_Dialect_TicketTile : Op<Iblock_Dialect,"atomic_add_at"> {let arguments=(ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,I32Tensor:$key,I32:$delta,I1Tensor:$valid,StrAttr:$ordering,UnitAttr:$in_bounds);let results=(outs I32Tensor:$values);}
+def Iblock_Dialect_TicketTile : Op<Iblock_Dialect,"atomic_add_at"> {let arguments=(ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,I32Tensor:$key,AnyTypeOf<[I32,F32]>:$delta,I1Tensor:$valid,StrAttr:$ordering,UnitAttr:$in_bounds);let results=(outs AnyTypeOf<[I32Tensor,F32Tensor]>:$values);}
 def Iblock_AtomicExchangeAt : Op<Iblock_Dialect, "atomic_exchange_at"> {
   let arguments = (ins Arg<AnyMemRef, "", [MemRead, MemWrite]>:$base,I32Tensor:$key,I32:$desired,I1Tensor:$valid,StrAttr:$ordering,UnitAttr:$in_bounds);
   let results = (outs I32Tensor:$previous);

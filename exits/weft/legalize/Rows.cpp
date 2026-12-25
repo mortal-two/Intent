@@ -3050,10 +3050,15 @@ LogicalResult lowerWeftRow(func::FuncOp fn, const intentdsl::CallFacts &facts,
             }
             if (n == "atomic_add") {
               TaskTerm delta = a(v, 2);
+              // Preserve the public atomic_add element type through the task
+              // lowering.  FP32 uses the same generic RMW task as i32, with
+              // the value type carried explicitly so the host/runtime can
+              // select the matching atomic primitive.
+              const std::string &valueType = delta.type;
               if (ownedKeys || rb.task.hasAttr("cpu.single_dispatcher")) {
                 TaskTerm prev =
-                    rb.scalarSlice(v.getOperand(0), {index}, true, "si32");
-                TaskTerm next = rb.bin("add", prev, delta, "si32");
+                    rb.scalarSlice(v.getOperand(0), {index}, true, valueType);
+                TaskTerm next = rb.bin("add", prev, delta, valueType);
                 rb.commitOp(next, rb.scalarSlice(v.getOperand(0), {index}, false));
                 rhs = prev;
               } else {
@@ -3064,11 +3069,11 @@ LogicalResult lowerWeftRow(func::FuncOp fn, const intentdsl::CallFacts &facts,
                            {b.getNamedAttr("kind", b.getStringAttr("add")),
                             b.getNamedAttr("ordering",
                                            b.getStringAttr("relaxed")),
-                            b.getNamedAttr("val_type", b.getStringAttr("si32")),
+                            b.getNamedAttr("val_type", b.getStringAttr(valueType)),
                             b.getNamedAttr("slice_type",
                                            b.getStringAttr(dst.type))})
                         ->getResult(0);
-                rhs = {rmw, "si32"};
+                rhs = {rmw, valueType};
               }
             } else if (n == "unique_put") {
               rb.commitOp(a(v, 2),

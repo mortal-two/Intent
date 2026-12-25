@@ -3,8 +3,8 @@
 from math import prod
 
 
-WIDTHS = {"f16": 2, "bf16": 2, "f32": 4, "f64": 8, "i32": 4, "i64": 8,
-          "i8": 1, "u8": 1, "i16": 2, "bool": 1, "f8e4m3fn": 1}
+WIDTHS = {"f16": 2, "bf16": 2, "f32": 4, "i32": 4, "i64": 8,
+          "i8": 1, "u8": 1, "bool": 1, "f8e4m3fn": 1}
 
 
 class ByteView:

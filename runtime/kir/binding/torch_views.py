@@ -13,13 +13,11 @@ def _dtype_tables():
         "i1": torch.bool,
         "i8": torch.int8,
         "u8": torch.uint8,
-        "i16": torch.int16,
         "i32": torch.int32,
         "i64": torch.int64,
         "f16": torch.float16,
         "bf16": torch.bfloat16,
         "f32": torch.float32,
-        "f64": torch.float64,
     }
     for name, attr in (
         ("u16", "uint16"),

@@ -37,9 +37,12 @@ IntentDSL 只解析 Python AST 生成类型化 `kir` IR，不把内核体当作 
 
 ### 视图读取与更新
 
-- 有序访问支持 `I.bool_`、`I.i16`、`I.i64` 和 `I.f64` 视图。`I.cast` 可在 FP32 与 FP64 间进行数值转换，`I.bitcast` 可在等宽的 `f32/i32` 或 `f64/i64` 间重解释位表示。
+- **多后端原语边界**：公开的 `I.*` 操作只描述逻辑值、视图和顺序语义。后端可以把同一个操作降为原生指令、库调用或 CAS 序列。带有 `*_at` 的后端地址形式属于 lowering 细节，不是作者接口。某个后端无法降低合法的公开操作时，应报告目标能力缺口，不能为了 CUDA 写法向公开语言增加专用拼写。
+- **写冲突分层**：无冲突写使用普通赋值或 `I.scatter_unique`，只要求结合归约的多对一写使用 `I.scatter_reduce` 或正式高层归约。`I.atomic.*` 只用于旧值、CAS 成功状态、ticket、claim 或显式内存序可观察的并发协调。后端是否使用硬件原子、私有桶或 owner 合并由编译器决定。
+- 有序访问支持布尔 Mask、整数索引视图以及 FP16/BF16/FP32 数据视图。`I.bitcast` 只保留等宽的 `f32/i32` 位重解释。FP64 和 I16 数据视图不属于当前神经网络 Kernel 合同。
 - `I.gather(view, index, valid=predicate, fill=value)` 按标量谓词读取一维视图。调用方保证启用的索引在界内。谓词为假时返回同元素类型的 `fill`，并跳过该读取。用 `if predicate:` 包裹一条 `InOut` 元素赋值，可在谓词为假时保留该位置的原值。
 - `I.atomic_exchange(view, keys, desired, order="relaxed", in_bounds=True)` 总是交换值。`I.atomic_cas(view, keys, expected, desired, order="relaxed", in_bounds=True)` 在原值等于 `expected` 时写入 `desired`。每个参与成员返回它观察到的原值。两者接受一个一维 `I.InOut[I.i32, ...]` 目标、一个 i32 行索引和 i32 标量操作数，当前由 Triton 和 cuTile 执行。调用方保证索引有效，并保证同一存储在并发访问期间只通过原子操作更新或读取。多个成员更新同一地址时，其先后顺序由运行时决定。
+- `I.atomic_add(view, keys, delta, order="relaxed", in_bounds=True)` 还接受一维 `I.InOut[I.f32, ...]` 目标、i32 键行和 FP32 标量增量。它返回更新前的 FP32 值，并为每个参与成员执行一次原子的 FP32 加法。竞争成员的更新顺序由运行时决定，因此不同后端的最终累加结果不要求逐位一致。更新进行期间，调用方必须保证目标只通过原子访问修改。i32 形式仍保持 32 位回绕加法语义。
 - `I.atomic_rmw(view, keys, value, kind="max", order="relaxed", in_bounds=True)` 使用相同的视图与索引合同，原子读改写每个目标并返回更新前的值。`kind` 接受 `add`、`exchange`、`max`、`min`、`and`、`or` 和 `xor`。`add` 按 32 位回绕，`max` 和 `min` 按有符号 i32 比较，三个按位操作处理全部 32 位。Triton 和 cuTile 支持此操作。
 - `I.atomic_update(view, keys, lambda old: old + I.cast(1, I.i32), order="relaxed", in_bounds=True)` 用同一索引合同提交由旧值计算出的新值并返回成功更新前的值。替换表达式是纯 i32 算术、按位运算、比较与条件选择，可以随竞争重算。同一地址上的多个更新遵循运行时确定的原子顺序。Triton 和 cuTile 使用 CAS 重试实现。
 

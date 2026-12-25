@@ -52,16 +52,13 @@ LogicalResult verifyRowComputation(func::FuncOp fn, Block &row, ValueRange captu
     if (rank != desc->getArray("dims")->size() ||
         (!elt.isF16() && !elt.isF32() && !elt.isBF16() && !elt.isInteger(32) &&
          !(rank == 0 && elt.isUnsignedInteger(64)) &&
-         !(rank && (elt.isF64() || elt.isInteger(1) || elt.isInteger(16) ||
-                    elt.isSignlessInteger(64)))) ||
+         !(rank && (elt.isInteger(1) || elt.isSignlessInteger(64)))) ||
         desc->getString("dtype") != (elt.isF16()                 ? "f16"
                                      : elt.isBF16()              ? "bf16"
                                      : elt.isUnsignedInteger(64) ? "u64"
                                      : elt.isSignlessInteger(64) ? "i64"
                                      : elt.isInteger(32)         ? "i32"
-                                     : elt.isInteger(16)         ? "i16"
                                      : elt.isInteger(1)          ? "bool"
-                                     : elt.isF64()               ? "f64"
                                                                  : "f32"))
       return fn.emitError("parameter descriptor does not match its IR type");
   }
@@ -206,10 +203,22 @@ LogicalResult verifyRowComputation(func::FuncOp fn, Block &row, ValueRange captu
       auto slot=llvm::find(captures,op.getOperand(0));
       if(slot==captures.end())return op.emitError("missing indexed vector");
       auto *record=(*args)[slot-captures.begin()].getAsObject();
-      if(axes.size()!=2 || record->getString("dtype")!="i32" || record->getArray("dims")->size()!=1 ||
+      auto dtype = record->getString("dtype");
+      bool f32Add = name == "atomic_add" && dtype == "f32";
+      if(axes.size()!=2 || (dtype!="i32" && !f32Add) || record->getArray("dims")->size()!=1 ||
          record->getString("direction")!=(name=="index_read"?"In":"InOut") || !op.hasAttr("in_bounds"))
-        return op.emitError("invalid indexed i32 access contract");
-      if(atomic && op.getAttrOfType<StringAttr>("ordering")!="relaxed")return op.emitError("unsupported integer atomic ordering");
+        return op.emitError("invalid indexed i32 or FP32 access contract");
+      if (name == "index_read" && dtype != "i32")
+        return op.emitError("indexed reads require an i32 view");
+      if (atomic && op.getAttrOfType<StringAttr>("ordering")!="relaxed")
+        return op.emitError("unsupported atomic ordering");
+      if (f32Add) {
+        auto base = dyn_cast<MemRefType>(op.getOperand(0).getType());
+        if (!base || !base.getElementType().isF32() || !op.getOperand(2).getType().isF32())
+          return op.emitError("FP32 atomic_add requires an FP32 view and delta");
+      }
+      if (dtype == "f32" && name != "atomic_add")
+        return op.emitError("FP32 indexed atomics currently support only atomic_add");
       if (name == "atomic_rmw") {
         auto kind = op.getAttrOfType<StringAttr>("kind").getValue();
         if (kind != "add" && kind != "exchange" && kind != "max" &&

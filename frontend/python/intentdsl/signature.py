@@ -126,6 +126,23 @@ def spelling(node, owner):
         and node.value.id == owner
     ):
         return node.attr
+    if (
+        isinstance(node, ast.Attribute)
+        and isinstance(node.value, ast.Attribute)
+        and isinstance(node.value.value, ast.Name)
+        and node.value.value.id == owner
+        and node.value.attr == "atomic"
+    ):
+        atomic_names = {
+            "add": "atomic_add",
+            "exchange": "atomic_exchange",
+            "compare_exchange": "atomic_cas",
+            "cas": "atomic_cas",
+            "rmw": "atomic_rmw",
+            "update": "atomic_update",
+        }
+        if node.attr in atomic_names:
+            return atomic_names[node.attr]
     raise ValueError(f"expected an Intent DSL name, got {ast.unparse(node)}")
 
 
@@ -150,7 +167,7 @@ def signature(fn):
         if dtype == "bool_":
             dtype = "bool"
         scalars = ("f16", "bf16", "f32", "i32", "u64")
-        view_types = ("bool", "f64", "i8", "u8", "i16", "i64", "f8e4m3fn")
+        view_types = ("bool", "i8", "u8", "i64", "f8e4m3fn")
         if dtype not in scalars and not (dims and dtype in view_types):
             raise ValueError(f"unsupported element type: {dtype}")
         args.append(dict(name=param.arg, dtype=dtype, dims=dims, direction=direction))

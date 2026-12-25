@@ -6,9 +6,9 @@ Ordinary logical values use:
 
 - `bool`.
 - Signed 64-bit logical `index`.
-- `i8/i16/i32/i64`.
+- `i8/i32/i64`.
 - `u8/u16/u32/u64`.
-- `f16/bf16/f32/f64`.
+- `f16/bf16/f32`.
 - `f8e4m3fn/f8e5m2` with explicitly defined bit encodings.
 - Typed tuples/records.
 - Ranked tensor values.
@@ -30,7 +30,7 @@ I.Enum is constexpr-only: closed names/unique values participate in specializati
 
 ## 3. Literals and promotion
 
-Untyped Python literals instantiate to a directly expected dtype if representable. First runtime creation without context uses bool/i64/f64 for bool/int/float; later uses cannot change dtype.
+Untyped Python literals instantiate to a directly expected dtype if representable. First runtime creation without context uses bool/i64/f32 for bool/int/float; later uses cannot change dtype.
 
 The frontend determines pointwise result dtypes and inserts explicit typed operations into KIR; provider-default promotion does not redefine logical results. The mixed-runtime-dtype rule below is this surface's numerical choice, not an inherent requirement of typed IR or Triton. Cross-provider consistency comes from a common language contract and its lowering, not a requirement that all languages prohibit implicit promotion:
 
@@ -41,10 +41,10 @@ The frontend determines pointwise result dtypes and inserts explicit typed opera
 
 Default sum/cumsum accumulator widening:
 
-- i8/i16→i32; u8/u16→u32.
+- i8→i32; u8/u16→u32.
 - i32/i64/u32/u64 retain dtype.
 - f8e4m3fn/f8e5m2/f16/bf16→f32.
-- f32/f64 retain dtype.
+- f32 retains dtype.
 
 Other builtin reductions/cummax retain dtype unless their schema says otherwise. Dot/matvec/vecmat/matmul require explicit contract accumulator/result dtype; outer uses ordinary same-dtype multiply.
 
@@ -72,7 +72,7 @@ Ordinary floating operations use the format's IEEE-754 values and nearest-even r
 
 `I.lgamma(x)` computes `log|Gamma(x)|`. It returns `+0` at **1 and 2**, `+inf` at nonpositive integer poles (including positive and negative zero) and at either infinity, and NaN for NaN input. The result retains its floating dtype and remains subject to that format's representable range and ordinary conversion rules.
 
-Asin returns the principal value in `[-pi/2,pi/2]`, preserves signed zero and yields NaN for |x|>1, infinities or NaN. It uses library precision, not guaranteed correct rounding or a prescribed approximation's internal rounds. Sub-f32 inputs evaluate at f32 then cast back; f32/f64 use their precision. Special values align with [libdevice asin](https://docs.nvidia.com/cuda/libdevice-users-guide/__nv_asinf.html).
+Asin returns the principal value in `[-pi/2,pi/2]`, preserves signed zero and yields NaN for |x|>1, infinities or NaN. It uses library precision, not guaranteed correct rounding or a prescribed approximation's internal rounds. Sub-f32 inputs evaluate at f32 then cast back; f32 uses its declared precision. Special values align with [libdevice asin](https://docs.nvidia.com/cuda/libdevice-users-guide/__nv_asinf.html).
 
 Log1p/erfc/i0 are pure elementwise library operations preserving floating dtype/shape:
 
@@ -82,7 +82,7 @@ Log1p/erfc/i0 are pure elementwise library operations preserving floating dtype/
 
 All three propagate NaN and use math-library precision, without promising correct rounding or stepwise rounding of an internal approximation. Maximum ULP errors relative to the corresponding format's nearest-even result are:
 
-| Operation | `f32` | `f64` |
+| Operation | `f32` |
 |---|---|---|
 | `log1p` | 1 | 1 |
 | `erfc` | 4 | 5 |
